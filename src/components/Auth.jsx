@@ -1,49 +1,114 @@
 import React, { useState } from 'react';
 import { supabase } from '../supabaseClient';
-import { Loader2, Compass, Sparkles, Navigation } from 'lucide-react';
+import { Loader2, Navigation, ArrowRight } from 'lucide-react';
 
 export default function Auth() {
   const [loading, setLoading] = useState(false);
+  const [step, setStep] = useState('email'); // 'email', 'login', 'signup'
+  
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [userGender, setUserGender] = useState('male');
   const [mentorGender, setMentorGender] = useState('male');
-  const [isLogin, setIsLogin] = useState(true);
   const [message, setMessage] = useState({ type: '', text: '' });
 
-  const handleAuth = async (e) => {
+  const handleEmailCheck = async (e) => {
     e.preventDefault();
+    if (!email) return;
     setLoading(true);
     setMessage({ type: '', text: '' });
 
     try {
-      if (isLogin) {
-        const { error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-        if (error) throw error;
+      // 1. Check if user already has an account
+      const { data: isRegistered, error: regError } = await supabase.rpc('is_user_registered', { check_email: email.toLowerCase().trim() });
+      
+      if (regError) {
+        // Fallback for dev if SQL is not run
+        if (regError.message.includes('Could not find the function')) {
+           throw new Error('חסרות פונקציות בבסיס הנתונים (יש להריץ את סקריפט ה-SQL).');
+        }
+        throw regError;
+      }
+
+      if (isRegistered) {
+        // User exists -> go to login
+        setStep('login');
       } else {
-        const { error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: {
-            data: {
-              full_name: fullName,
-              user_gender: userGender,
-              mentor_gender: mentorGender
-            }
-          }
-        });
-        if (error) throw error;
-        setMessage({ type: 'success', text: 'הרשמה הצליחה! (אם נדרש אישור מייל, אנא אשר אותו טרם ההתחברות).' });
+        // User does not exist -> check if they are allowed to sign up
+        const { data: isAllowed, error: allowError } = await supabase.rpc('is_email_allowed', { check_email: email.toLowerCase().trim() });
+        if (allowError) throw allowError;
+
+        if (isAllowed) {
+          setStep('signup');
+        } else {
+          throw new Error('אימייל זה אינו מורשה להירשם למערכת. אנא פנה להנהלת התכנית לקבלת גישה.');
+        }
       }
     } catch (error) {
       setMessage({ type: 'error', text: error.message || 'אירעה שגיאה. נסה שוב.' });
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    setMessage({ type: '', text: '' });
+
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: email.toLowerCase().trim(),
+        password,
+      });
+      if (error) {
+        if (error.message.includes('Invalid login credentials')) {
+          throw new Error('סיסמה שגויה. נסה שוב.');
+        }
+        throw error;
+      }
+    } catch (error) {
+      setMessage({ type: 'error', text: error.message });
+      setLoading(false); // Only set false on error, if success the component will unmount
+    }
+  };
+
+  const handleSignup = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    setMessage({ type: '', text: '' });
+
+    try {
+      const { data: roleData } = await supabase.rpc('get_allowed_role', { check_email: email.toLowerCase().trim() });
+      const userRole = roleData || 'staff';
+
+      const { error } = await supabase.auth.signUp({
+        email: email.toLowerCase().trim(),
+        password,
+        options: {
+          data: {
+            full_name: fullName,
+            user_gender: userGender,
+            mentor_gender: mentorGender,
+            role: userRole
+          }
+        }
+      });
+      
+      if (error) throw error;
+      setMessage({ type: 'success', text: 'הרשמה הצליחה! (אם נדרש אישור מייל, אנא אשר אותו טרם ההתחברות).' });
+    } catch (error) {
+      setMessage({ type: 'error', text: error.message });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const resetFlow = () => {
+    setStep('email');
+    setPassword('');
+    setMessage({ type: '', text: '' });
   };
 
   return (
@@ -62,76 +127,108 @@ export default function Auth() {
           </div>
         )}
 
-        <form onSubmit={handleAuth} className="auth-form">
-          {!isLogin && (
-            <>
-              <div className="input-group">
-                <label>שם מלא</label>
-                <input
-                  type="text"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="הכנס שם מלא"
-                  required
-                />
-              </div>
-              <div className="input-group" style={{display:'flex', gap:'1rem'}}>
-                <div style={{flex:1}}>
-                  <label>איך לפנות אליך?</label>
-                  <select value={userGender} onChange={(e) => setUserGender(e.target.value)} style={{width:'100%', padding:'0.75rem', borderRadius:'12px', border:'1px solid var(--panel-border)', fontFamily:'inherit'}}>
-                    <option value="male">לשון זכר</option>
-                    <option value="female">לשון נקבה</option>
-                  </select>
-                </div>
-                <div style={{flex:1}}>
-                  <label>דמות המנטור/ית</label>
-                  <select value={mentorGender} onChange={(e) => setMentorGender(e.target.value)} style={{width:'100%', padding:'0.75rem', borderRadius:'12px', border:'1px solid var(--panel-border)', fontFamily:'inherit'}}>
-                    <option value="male">מנטור (זכר)</option>
-                    <option value="female">מנטורית (נקבה)</option>
-                  </select>
-                </div>
-              </div>
-            </>
-          )}
-          <div className="input-group">
-            <label>דואר אלקטרוני</label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@school.edu"
-              required
-              dir="ltr"
-            />
-          </div>
-          <div className="input-group">
-            <label>סיסמה</label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              required
-              dir="ltr"
-            />
-          </div>
-          
-          <button type="submit" className="auth-button" disabled={loading}>
-            {loading ? <Loader2 className="animate-spin" size={20} /> : (isLogin ? 'היכנס למערכת' : 'צור חשבון')}
-          </button>
-        </form>
+        {/* STEP 1: EMAIL */}
+        {step === 'email' && (
+          <form onSubmit={handleEmailCheck} className="auth-form">
+            <div className="input-group">
+              <label>דואר אלקטרוני</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@school.edu"
+                required
+                dir="ltr"
+              />
+            </div>
+            <button type="submit" className="auth-button" disabled={loading}>
+              {loading ? <Loader2 className="animate-spin" size={20} /> : 'המשך / המשיכי'}
+            </button>
+          </form>
+        )}
 
-        <div className="auth-switch">
-          <span>{isLogin ? 'אין לך חשבון?' : 'כבר יש לך חשבון?'}</span>
-          <button type="button" onClick={() => setIsLogin(!isLogin)} className="switch-btn">
-            {isLogin ? 'הירשם כאן' : 'התחבר כאן'}
-          </button>
-        </div>
-      </div>
-      
-      <div style={{marginTop: '2rem', display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#64748b', fontSize: '0.9rem', fontWeight: '600'}}>
-        <Sparkles size={16} color="#8b5cf6" />
-        Powered by Gemini 2.5 Flash
+        {/* STEP 2: LOGIN */}
+        {step === 'login' && (
+          <form onSubmit={handleLogin} className="auth-form">
+            <div style={{display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#64748b', marginBottom: '1rem', cursor: 'pointer'}} onClick={resetFlow}>
+              <ArrowRight size={16} />
+              <span style={{fontSize: '0.9rem', direction: 'ltr'}}>{email}</span>
+            </div>
+            
+            <div className="input-group">
+              <label>סיסמה (חשבון קיים)</label>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                required
+                dir="ltr"
+                autoFocus
+              />
+            </div>
+            <button type="submit" className="auth-button" disabled={loading}>
+              {loading ? <Loader2 className="animate-spin" size={20} /> : 'כניסה למערכת'}
+            </button>
+          </form>
+        )}
+
+        {/* STEP 3: SIGNUP */}
+        {step === 'signup' && (
+          <form onSubmit={handleSignup} className="auth-form">
+            <div style={{display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#64748b', marginBottom: '1rem', cursor: 'pointer'}} onClick={resetFlow}>
+              <ArrowRight size={16} />
+              <span style={{fontSize: '0.9rem', direction: 'ltr'}}>{email}</span>
+            </div>
+            <div style={{color: '#16a34a', fontSize: '0.9rem', fontWeight: 'bold', marginBottom: '1rem'}}>
+              אימייל זה מורשה - תוכל ליצור כעת חשבון חדש:
+            </div>
+
+            <div className="input-group">
+              <label>שם מלא</label>
+              <input
+                type="text"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="הכנס/י שם מלא"
+                required
+                autoFocus
+              />
+            </div>
+            <div className="input-group" style={{display:'flex', gap:'1rem'}}>
+              <div style={{flex:1}}>
+                <label>איך לפנות אליך?</label>
+                <select value={userGender} onChange={(e) => setUserGender(e.target.value)} style={{width:'100%', padding:'0.75rem', borderRadius:'12px', border:'1px solid var(--panel-border)', fontFamily:'inherit'}}>
+                  <option value="male">לשון זכר</option>
+                  <option value="female">לשון נקבה</option>
+                </select>
+              </div>
+              <div style={{flex:1}}>
+                <label>דמות המנטור/ית</label>
+                <select value={mentorGender} onChange={(e) => setMentorGender(e.target.value)} style={{width:'100%', padding:'0.75rem', borderRadius:'12px', border:'1px solid var(--panel-border)', fontFamily:'inherit'}}>
+                  <option value="male">מנטור (זכר)</option>
+                  <option value="female">מנטורית (נקבה)</option>
+                </select>
+              </div>
+            </div>
+            <div className="input-group">
+              <label>בחר/י סיסמה</label>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                required
+                dir="ltr"
+              />
+            </div>
+            
+            <button type="submit" className="auth-button" disabled={loading}>
+              {loading ? <Loader2 className="animate-spin" size={20} /> : 'יצירת חשבון'}
+            </button>
+          </form>
+        )}
+
       </div>
     </div>
   );

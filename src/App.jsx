@@ -18,6 +18,8 @@ import { Loader2 } from 'lucide-react';
 import { SchoolProvider, useSchool } from './contexts/SchoolContext';
 import { useTracker } from './hooks/useTracker';
 import AdminStats from './pages/AdminStats';
+import AdminUsers from './pages/AdminUsers';
+
 
 const TrackerComponent = () => {
   useTracker();
@@ -213,6 +215,7 @@ function App() {
       <TrackerComponent />
       <Routes>
         <Route path="/admin-stats" element={<ErrorBoundary><AdminStats /></ErrorBoundary>} />
+        <Route path="/admin-users" element={<ErrorBoundary><AdminUsers /></ErrorBoundary>} />
         <Route path="/*" element={
           !session ? <Auth /> : (
             <SchoolProvider session={session}>

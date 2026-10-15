@@ -254,7 +254,7 @@ export async function sendMessageToGemini(userMessage, userRole = 'principal', u
         finalMessageContent = userMessage + `\n\n[המשתמש צירף מסמך והטקסט הבא חולץ ממנו:\n${attachedFile.data}\n]`;
       } else if (attachedFile.type === 'inlineData') {
         finalMessageContent = [
-          userMessage,
+          userMessage || "מצורף קובץ",
           { inlineData: { data: attachedFile.data, mimeType: attachedFile.mimeType } }
         ];
       }
@@ -401,7 +401,7 @@ ${clusterTools}
         finalMessageContent = messageToSend + `\n\n[המשתמש צירף מסמך והטקסט הבא חולץ ממנו:\n${attachedFile.data}\n]`;
       } else if (attachedFile.type === 'inlineData') {
         finalMessageContent = [
-          messageToSend,
+          messageToSend || "מצורף קובץ",
           { inlineData: { data: attachedFile.data, mimeType: attachedFile.mimeType } }
         ];
       }

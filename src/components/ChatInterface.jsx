@@ -207,10 +207,20 @@ ${chooseStr}`
 
   useEffect(() => {
     if (messages.length > 0) {
-      if (isSimulationMode) {
-        sessionStorage.setItem('sim_messages', JSON.stringify(messages));
-      } else {
-        sessionStorage.setItem('reg_messages', JSON.stringify(messages));
+      try {
+        const messagesToSave = messages.map(m => {
+          if (m.file && m.file.data) {
+            return { ...m, file: { ...m.file, data: null } }; // Strip all heavy data to avoid QuotaExceededError
+          }
+          return m;
+        });
+        if (isSimulationMode) {
+          sessionStorage.setItem('sim_messages', JSON.stringify(messagesToSave));
+        } else {
+          sessionStorage.setItem('reg_messages', JSON.stringify(messagesToSave));
+        }
+      } catch (e) {
+        console.error("Storage error:", e);
       }
     }
   }, [messages, isSimulationMode]);
