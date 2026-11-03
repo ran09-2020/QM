@@ -13,6 +13,8 @@ import { buildHTMLString } from '../utils/markdownToHtml';
 import { supabase } from '../supabaseClient';
 import { getSchoolInsertData } from '../utils/supabaseHelpers';
 import { useSchool } from '../contexts/SchoolContext';
+import { RenameToast } from './EditableTitle';
+import { renameItem, getSimDisplayTitle } from '../utils/renameItem';
 
 function ChatInterface({ session, isSimulationMode = false }) {
   const location = useLocation();
@@ -42,6 +44,7 @@ function ChatInterface({ session, isSimulationMode = false }) {
   const [isSavingArtifact, setIsSavingArtifact] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState(false);
+  const [renameToast, setRenameToast] = useState(null); // { type, id, title, label }
   
   // File Attachment State
   const [attachedFile, setAttachedFile] = useState(null);
@@ -532,7 +535,9 @@ ${chooseStr}`
             chat_history: messagesToSave,
             title: artifactJSON.document_title || ('מסמך אסטרטגיה - ' + new Date().toLocaleDateString('he-IL'))
           }
-        ]);
+        ])
+        .select('id, title')
+        .single();
         
       if (error) {
         console.error('Error saving artifact:', error);
@@ -541,6 +546,7 @@ ${chooseStr}`
       } else {
         setSaveSuccess(true);
         setTimeout(() => setSaveSuccess(false), 3000);
+        if (data?.id) setRenameToast({ type: 'artifact', id: data.id, title: data.title, label: 'המסמך נשמר ביומן' });
       }
     } catch (e) {
       console.error('Failed to extract or save artifact:', e);
@@ -589,13 +595,13 @@ ${chooseStr}`
       }
 
       const schoolData = getSchoolInsertData(role, activeSchool);
-      const { error: insertError } = await supabase.from('simulation_summaries').insert([{ 
+      const { data: savedSim, error: insertError } = await supabase.from('simulation_summaries').insert([{ 
          user_id: session.user.id, 
          cluster: clusterTitle, 
          summary: summary,
          history: parsedHistory,
          ...schoolData
-      }]);
+      }]).select('id, cluster').single();
       
       if (insertError) {
         console.error("Supabase insert error:", insertError);
@@ -611,7 +617,16 @@ ${chooseStr}`
         sessionStorage.removeItem('reg_messages');
       }
       
-      alert('הסיכום נשמר בהצלחה בלוח האירועים! מכין פרוטוקול...');
+      if (savedSim?.id) {
+        setRenameToast({
+          type: isSimulationMode ? 'practice' : 'chat',
+          id: savedSim.id,
+          title: getSimDisplayTitle(savedSim),
+          label: 'הסיכום נשמר ביומן האירועים'
+        });
+      } else {
+        alert('הסיכום נשמר בהצלחה בלוח האירועים!');
+      }
     } catch (error) {
       console.error(error);
       alert("שגיאה בשמירת הסיכום.");
@@ -698,6 +713,19 @@ ${chooseStr}`
 
   return (
     <div className="chat-container" style={{ position: 'relative' }}>
+      {renameToast && (
+        <RenameToast
+          key={`${renameToast.type}-${renameToast.id}`}
+          title={renameToast.title}
+          label={renameToast.label}
+          onClose={() => setRenameToast(null)}
+          onRename={async (v) => {
+            const { ok } = await renameItem(renameToast.type, renameToast.id, v);
+            if (ok) window.dispatchEvent(new CustomEvent('simulation_saved'));
+            return ok;
+          }}
+        />
+      )}
       {(isSimulationMode ? cluster : true) && (
         <div style={{
           backgroundColor: isSimulationMode ? '#f3e8ff' : '#dbeafe',

@@ -10,6 +10,10 @@ import rehypeRaw from 'rehype-raw';
 import { loadChatHistory, loadSimulationHistory } from '../services/gemini';
 import { copyToClipboard } from '../utils/clipboard';
 import { buildHTMLString } from '../utils/markdownToHtml';
+import { useTags } from './tags/useTags';
+import { TagPicker, ItemTagChips, TagFilterBar, TagManager } from './tags/Tags';
+import { EditableTitle } from './EditableTitle';
+import { renameItem, getSimDisplayTitle } from '../utils/renameItem';
 
 export default function CalendarModal({ session, isOpen, onClose }) {
   const [activeTab, setActiveTab] = useState('chats');
@@ -19,6 +23,45 @@ export default function CalendarModal({ session, isOpen, onClose }) {
   const [expandedSimulations, setExpandedSimulations] = useState(new Set());
   const { role, activeSchool } = useSchool();
   const navigate = useNavigate();
+
+  // ---- Personal tags ----
+  const tagsApi = useTags(session?.user?.id, isOpen);
+  const [selectedTags, setSelectedTags] = useState([]);
+  const [tagFilterMode, setTagFilterMode] = useState('any');
+  const [showTagManager, setShowTagManager] = useState(false);
+
+  const passesTagFilter = (type, id) => tagsApi.matchesFilter(type, id, selectedTags, tagFilterMode);
+  const addTagToFilter = (tagId) => setSelectedTags(prev => prev.includes(tagId) ? prev : [...prev.filter(s => s !== '__none__'), tagId]);
+  const tagStripStyle = (itemTags) => itemTags.length ? { borderRight: `4px solid ${itemTags[0].color}` } : {};
+
+  const chatItems = simulations.filter(s => s.cluster && s.cluster.startsWith('שיחה אישית'));
+  const practiceItems = simulations.filter(s => !s.cluster || !s.cluster.startsWith('שיחה אישית'));
+  const visibleChats = chatItems.filter(s => passesTagFilter('simulation', s.id));
+  const visiblePractice = practiceItems.filter(s => passesTagFilter('simulation', s.id));
+  const visibleArtifacts = artifacts.filter(a => passesTagFilter('artifact', a.id));
+  const filterActive = selectedTags.length > 0;
+
+  // ---- Rename ----
+  const renameSimulation = async (sim, newName) => {
+    const type = sim.cluster && sim.cluster.startsWith('שיחה אישית') ? 'chat' : 'practice';
+    const { ok, changes } = await renameItem(type, sim.id, newName);
+    if (ok) setSimulations(prev => prev.map(s => (s.id === sim.id ? { ...s, ...changes } : s)));
+    return ok;
+  };
+  const renameArtifact = async (art, newName) => {
+    const { ok, changes } = await renameItem('artifact', art.id, newName);
+    if (ok) {
+      setArtifacts(prev => prev.map(a => (a.id === art.id ? { ...a, ...changes } : a)));
+      setSelectedArtifact(prev => (prev && prev.id === art.id ? { ...prev, ...changes } : prev));
+    }
+    return ok;
+  };
+  const noMatchMsg = (
+    <p style={{ textAlign: 'center', color: '#64748b', padding: '2rem 0' }}>
+      אין פריטים שתואמים לסינון.{' '}
+      <button onClick={() => setSelectedTags([])} style={{ background: 'none', border: 'none', color: '#7e22ce', cursor: 'pointer', textDecoration: 'underline', fontFamily: 'inherit' }}>הצג הכל</button>
+    </p>
+  );
 
   useEffect(() => {
     if (isOpen && session?.user?.id) {
@@ -310,6 +353,7 @@ export default function CalendarModal({ session, isOpen, onClose }) {
     if (!confirmed) return;
     const { error } = await supabase.from('saved_artifacts').delete().eq('id', id);
     if (!error) {
+      tagsApi.clearItemTags('artifact', id);
       if (selectedArtifact?.id === id) setSelectedArtifact(null);
       fetchSimulations();
     }
@@ -323,6 +367,8 @@ export default function CalendarModal({ session, isOpen, onClose }) {
     if (error) {
       console.error("Error deleting record:", error);
       alert("שגיאה במחיקה: ייתכן וחסרות הרשאות מחיקה (RLS Policy) במסד הנתונים.");
+    } else {
+      tagsApi.clearItemTags('simulation', id);
     }
     fetchSimulations();
   };
@@ -440,26 +486,47 @@ export default function CalendarModal({ session, isOpen, onClose }) {
           </button>
         </div>
 
+        {!selectedArtifact && (
+          <TagFilterBar
+            tagsApi={tagsApi}
+            selected={selectedTags}
+            setSelected={setSelectedTags}
+            mode={tagFilterMode}
+            setMode={setTagFilterMode}
+            onManage={() => setShowTagManager(true)}
+          />
+        )}
+        {showTagManager && <TagManager tagsApi={tagsApi} onClose={() => setShowTagManager(false)} />}
+
         <div className="modal-body-scroll" style={{ padding: '1.5rem', overflowY: 'auto', flex: 1 }}>
           {activeTab === 'chats' && (
             <div className="tasks-list">
-              {simulations.filter(s => s.cluster && s.cluster.startsWith('שיחה אישית')).length === 0 ? (
+              {chatItems.length === 0 ? (
                 <p style={{ textAlign: 'center', color: '#64748b', padding: '2rem 0' }}>אין שיחות שמורות כרגע.</p>
-              ) : (
-                simulations.filter(s => s.cluster && s.cluster.startsWith('שיחה אישית')).map(sim => {
+              ) : visibleChats.length === 0 ? noMatchMsg : (
+                visibleChats.map(sim => {
                   const isExpanded = expandedSimulations.has(sim.id);
+                  const itemTags = tagsApi.getItemTags('simulation', String(sim.id));
                   return (
-                    <div key={sim.id} className="task-item-container" style={{ marginBottom: '1rem', border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden' }}>
+                    <div key={sim.id} className="task-item-container" style={{ marginBottom: '1rem', border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden', ...tagStripStyle(itemTags) }}>
                       <div className="task-header" style={{ padding: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
                           <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }} onClick={() => toggleSimulationAccordion(sim.id)}>
                             {isExpanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
                           </button>
-                          <div style={{ display: 'flex', flexDirection: 'column' }}>
-                            <span style={{ color: '#7e22ce', fontWeight: '600' }}>{sim.cluster ? (sim.cluster === 'שיחה אישית' ? sim.cluster : sim.cluster.replace('שיחה אישית:', '').trim()) : 'ללא נושא'}</span>
+                          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                              <EditableTitle
+                                value={getSimDisplayTitle(sim)}
+                                style={{ color: '#7e22ce', fontWeight: '600' }}
+                                onSave={(v) => renameSimulation(sim, v)}
+                              />
+                              <TagPicker tagsApi={tagsApi} itemType="simulation" itemId={sim.id} />
+                            </div>
                             <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
                               {new Date(sim.created_at).toLocaleDateString('he-IL')} {new Date(sim.created_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}
                             </span>
+                            <ItemTagChips tags={itemTags} onChipClick={addTagToFilter} />
                           </div>
                         </div>
                         <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -503,23 +570,34 @@ export default function CalendarModal({ session, isOpen, onClose }) {
 
           {activeTab === 'simulations' && (
             <div className="tasks-list">
-              {simulations.filter(s => !s.cluster || !s.cluster.startsWith('שיחה אישית')).length === 0 ? (
+              {practiceItems.length === 0 ? (
                 <p style={{ textAlign: 'center', color: '#64748b', padding: '2rem 0' }}>אין סיכומי סימולציות כרגע.</p>
-              ) : (
-                simulations.filter(s => !s.cluster || !s.cluster.startsWith('שיחה אישית')).map(sim => {
+              ) : visiblePractice.length === 0 ? noMatchMsg : (
+                visiblePractice.map(sim => {
                   const isExpanded = expandedSimulations.has(sim.id);
+                  const itemTags = tagsApi.getItemTags('simulation', String(sim.id));
                   return (
-                    <div key={sim.id} className="task-item-container" style={{ marginBottom: '1rem', border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden' }}>
+                    <div key={sim.id} className="task-item-container" style={{ marginBottom: '1rem', border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden', ...tagStripStyle(itemTags) }}>
                       <div className="task-header" style={{ padding: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
                           <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }} onClick={() => toggleSimulationAccordion(sim.id)}>
                             {isExpanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
                           </button>
-                          <div style={{ display: 'flex', flexDirection: 'column' }}>
-                            <span style={{ color: '#7e22ce', fontWeight: '600' }}>{sim.cluster === 'שיחה אישית' ? sim.cluster : sim.cluster.replace('שיחה אישית:', '').trim()}</span>
+                          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                              <EditableTitle
+                                value={getSimDisplayTitle(sim)}
+                                style={{ color: '#7e22ce', fontWeight: '600' }}
+                                allowEmpty
+                                placeholder="שם חדש (ריק = שם התירגול)"
+                                onSave={(v) => renameSimulation(sim, v)}
+                              />
+                              <TagPicker tagsApi={tagsApi} itemType="simulation" itemId={sim.id} />
+                            </div>
                             <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
                               {new Date(sim.created_at).toLocaleDateString('he-IL')} {new Date(sim.created_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}
                             </span>
+                            <ItemTagChips tags={itemTags} onChipClick={addTagToFilter} />
                           </div>
                         </div>
                         <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -556,8 +634,17 @@ export default function CalendarModal({ session, isOpen, onClose }) {
                   <div className="artifact-viewer" style={{ minWidth: 0, width: '100%' }}>
                     <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.5rem', paddingBottom: '1rem', borderBottom: '2px solid #e2e8f0' }}>
                       <div style={{ flex: '1 1 100%' }}>
-                        <h2 style={{ margin: '0 0 0.5rem 0', color: '#1e293b' }}>{selectedArtifact.title}</h2>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', margin: '0 0 0.5rem 0', flexWrap: 'wrap' }}>
+                          <EditableTitle
+                            as="h2"
+                            value={selectedArtifact.title}
+                            style={{ margin: 0, color: '#1e293b' }}
+                            onSave={(v) => renameArtifact(selectedArtifact, v)}
+                          />
+                          <TagPicker tagsApi={tagsApi} itemType="artifact" itemId={selectedArtifact.id} />
+                        </div>
                         <div style={{ color: '#64748b', fontSize: '0.9rem' }}>{new Date(selectedArtifact.created_at).toLocaleDateString('he-IL')} {new Date(selectedArtifact.created_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })} &bull; מסמך אסטרטגיה</div>
+                        <ItemTagChips tags={tagsApi.getItemTags('artifact', String(selectedArtifact.id))} max={10} />
                       </div>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem' }}>
                         <button 
@@ -588,12 +675,14 @@ export default function CalendarModal({ session, isOpen, onClose }) {
               ) : (
                 artifacts.length === 0 ? (
                   <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>אין עדיין תוצרים שמורים.</div>
-                ) : (
-                  artifacts.map((art) => (
+                ) : visibleArtifacts.length === 0 ? noMatchMsg : (
+                  visibleArtifacts.map((art) => {
+                    const itemTags = tagsApi.getItemTags('artifact', String(art.id));
+                    return (
                     <div key={art.id} className="artifact-card" style={{
                       backgroundColor: 'white', borderRadius: '8px', border: '1px solid #e2e8f0',
                       padding: '1.2rem', display: 'flex', flexDirection: 'column', gap: '1rem',
-                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
+                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)', ...tagStripStyle(itemTags)
                     }}>
                       <div className="artifact-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
                         
@@ -605,11 +694,20 @@ export default function CalendarModal({ session, isOpen, onClose }) {
                           }}>
                             <Save size={24} />
                           </div>
-                          <div>
-                            <h3 style={{ margin: '0 0 0.3rem 0', color: '#1e293b', fontSize: '1.1rem' }}>{art.title}</h3>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', margin: '0 0 0.3rem 0', flexWrap: 'wrap' }}>
+                              <EditableTitle
+                                as="h3"
+                                value={art.title}
+                                style={{ margin: 0, color: '#1e293b', fontSize: '1.1rem' }}
+                                onSave={(v) => renameArtifact(art, v)}
+                              />
+                              <TagPicker tagsApi={tagsApi} itemType="artifact" itemId={art.id} />
+                            </div>
                             <div style={{ color: '#64748b', fontSize: '0.9rem' }}>
                               {new Date(art.created_at).toLocaleDateString('he-IL')} {new Date(art.created_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })} &bull; מסמך אסטרטגיה
                             </div>
+                            <ItemTagChips tags={itemTags} onChipClick={addTagToFilter} />
                           </div>
                         </div>
 
@@ -664,7 +762,8 @@ export default function CalendarModal({ session, isOpen, onClose }) {
                          </button>
                       </div>
                     </div>
-                  ))
+                    );
+                  })
                 )
               )}
             </div>

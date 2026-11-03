@@ -202,6 +202,21 @@ export const loadSimulationHistory = (history) => {
   sessionStorage.setItem('gemini_simulationHistory', JSON.stringify(history));
 };
 
+const getCurrentDateContext = () => {
+  const now = new Date();
+  const dateStr = now.toLocaleDateString('he-IL', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  const numericDateStr = now.toLocaleDateString('he-IL');
+  const timeStr = now.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+  const currentYear = now.getFullYear();
+  return `
+# תאריך ושעה נוכחיים (קריטי - חובה להתבסס על נתון זה תמיד):
+- התאריך היום הוא: ${dateStr} (${numericDateStr}).
+- השעה הנוכחית: ${timeStr}.
+- השנה הנוכחית היא ${currentYear}.
+- בכל פעם שאתה מפיק מסמך, פרוטוקול, תוכנית עבודה, לוח זמנים, יעדים עם תאריכי יעד, או עונה לשאלה הקשורה לזמן/תאריך – חובה עליך להשתמש בתאריך ובשנה הנוכחיים (${currentYear}) ולהימנע לחלוטין מכתיבת תאריכים מהעבר (כגון 2024).
+`;
+};
+
 export async function sendMessageToGemini(userMessage, userRole = 'principal', userGender = 'male', mentorGender = 'male', attachedFile = null, onUpdate = null) {
   if (!genAI) {
     throw new Error("מפתח ה-API חסר. אנא הוסף אותו בקובץ .env");
@@ -228,7 +243,7 @@ export async function sendMessageToGemini(userMessage, userRole = 'principal', u
 עליך לשמור על עקביות לשונית מושלמת בהתאם להנחיות אלו בכל התשובות שלך!
 `;
 
-    const finalSystemInstruction = systemInstruction + "\n" + genderInstructions;
+    const finalSystemInstruction = systemInstruction + "\n" + genderInstructions + "\n" + getCurrentDateContext();
 
     const model = genAI.getGenerativeModel({
       model: modelName,
@@ -368,7 +383,7 @@ ${clusterTools}
 
     const model = genAI.getGenerativeModel({
       model: modelName,
-      systemInstruction: simulationInstruction,
+      systemInstruction: simulationInstruction + "\n" + getCurrentDateContext(),
       safetySettings: [
         { category: HarmCategory.HARM_CATEGORY_HARASSMENT, threshold: HarmBlockThreshold.BLOCK_NONE },
         { category: HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold: HarmBlockThreshold.BLOCK_NONE },
@@ -447,7 +462,7 @@ export const extractArtifactJSON = async (messages) => {
   const chatTranscript = messages.map(m => `${m.role === 'user' ? 'User (Principal)' : 'AI (Mentor)'}: ${m.text}`).join('\n\n');
   
   const prompt = `You are a data extraction assistant analyzing a chat transcript between a school principal and an AI mentor.
-  
+  ${getCurrentDateContext()}
   CRITICAL RULE: Your task is to extract ONLY the specific document, table, or strategy presented by the AI in its VERY LAST MESSAGE. Do NOT summarize the entire chat history, and do NOT combine previous tables or documents from earlier in the conversation. Focus exclusively on the final artifact.
 
   First, determine the type of the final artifact.
