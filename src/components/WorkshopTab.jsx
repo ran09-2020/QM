@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { supabase } from '../supabaseClient';
 import {
   BookOpen,
   ChevronDown,
@@ -24,13 +25,24 @@ export default function WorkshopTab({ onClose }) {
   const { role } = useSchool();
   const navigate = useNavigate();
 
-  const isAdmin = role === 'admin';
+  const [isAdmin, setIsAdmin] = useState(role === 'admin');
   const initialRole = WORKSHOP_ROLES[role] ? role : 'mentor';
   const [selectedRole, setSelectedRole] = useState(initialRole);
   const [isWarmupOpen, setIsWarmupOpen] = useState(false);
   const [isSchoolOpen, setIsSchoolOpen] = useState(false);
   const [isExercisesOpen, setIsExercisesOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      const email = session?.user?.email;
+      if (!email) return;
+      supabase.rpc('get_allowed_role', { check_email: email.toLowerCase().trim() })
+        .then(({ data }) => {
+          if (data === 'super_admin') setIsAdmin(true);
+        });
+    });
+  }, []);
 
   const effectiveRole = isAdmin ? selectedRole : initialRole;
   const roleData = WORKSHOP_ROLES[effectiveRole] || WORKSHOP_ROLES.mentor;

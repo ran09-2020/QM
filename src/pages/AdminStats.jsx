@@ -4,12 +4,11 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, 
   CartesianGrid 
 } from 'recharts';
-import { Loader2, Globe, Users, Eye, Clock } from 'lucide-react';
+import { Loader2, Globe, Users, Eye, Clock, ShieldCheck } from 'lucide-react';
 import './AdminStats.css'; // Import standard CSS file
 
 const AdminStats = () => {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [password, setPassword] = useState('');
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState('real'); // 'real' or 'admin'
@@ -17,26 +16,29 @@ const AdminStats = () => {
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   useEffect(() => {
-    const isAuth = localStorage.getItem('stats_admin_auth') === 'true';
-    if (isAuth) {
-      setIsAuthenticated(true);
-      fetchData();
-    } else {
-      setLoading(false);
-    }
+    localStorage.removeItem('stats_admin_auth');
+    const checkAccess = async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const email = session?.user?.email?.toLowerCase().trim();
+        if (!email) {
+          setLoading(false);
+          return;
+        }
+        const { data: roleData } = await supabase.rpc('get_allowed_role', { check_email: email });
+        if (roleData === 'super_admin') {
+          setIsSuperAdmin(true);
+          await fetchData();
+        } else {
+          setLoading(false);
+        }
+      } catch (err) {
+        console.error('Error checking stats admin access:', err);
+        setLoading(false);
+      }
+    };
+    checkAccess();
   }, []);
-
-  const handleLogin = (e) => {
-    e.preventDefault();
-    if (password === 'admin123') {
-      localStorage.setItem('stats_admin_auth', 'true');
-      setIsAuthenticated(true);
-      setLoading(true);
-      fetchData();
-    } else {
-      alert('סיסמה שגויה');
-    }
-  };
 
   const fetchData = async () => {
     setIsRefreshing(true);
@@ -56,30 +58,22 @@ const AdminStats = () => {
     }
   };
 
-  if (!isAuthenticated) {
-    return (
-      <div className="admin-login-wrapper">
-        <form onSubmit={handleLogin} className="admin-login-box">
-          <h2 className="admin-login-title">כניסת מנהל למערכת סטטיסטיקות</h2>
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="סיסמה"
-            className="admin-login-input"
-          />
-          <button type="submit" className="admin-login-btn">
-            כניסה
-          </button>
-        </form>
-      </div>
-    );
-  }
-
   if (loading) {
     return (
       <div className="admin-login-wrapper">
         <Loader2 className="animate-spin" size={48} color="#3b82f6" />
+      </div>
+    );
+  }
+
+  if (!isSuperAdmin) {
+    return (
+      <div className="admin-login-wrapper" style={{ direction: 'rtl' }}>
+        <div className="admin-login-box" style={{ textAlign: 'center', maxWidth: '400px' }}>
+          <ShieldCheck size={64} color="#ef4444" style={{ margin: '0 auto 1rem auto' }} />
+          <h2 className="admin-login-title">אין לך הרשאת גישה</h2>
+          <p style={{ color: '#9ca3af', margin: 0 }}>עמוד זה מיועד למנהל-על (Super Admin) בלבד.</p>
+        </div>
       </div>
     );
   }

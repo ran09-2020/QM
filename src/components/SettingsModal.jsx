@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { supabase } from '../supabaseClient';
 import { X, Loader2, AlertTriangle, Trash2, ArchiveRestore, Archive, ChevronDown } from 'lucide-react';
 import { useSchool } from '../contexts/SchoolContext';
@@ -12,11 +12,24 @@ export default function SettingsModal({ session, onClose }) {
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState('');
   const [showDangerZone, setShowDangerZone] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(schoolRole === 'admin');
+
+  useEffect(() => {
+    const email = session?.user?.email;
+    if (!email) return;
+    supabase.rpc('get_allowed_role', { check_email: email.toLowerCase().trim() })
+      .then(({ data }) => {
+        if (data === 'super_admin') setIsSuperAdmin(true);
+      });
+  }, [session?.user?.email]);
 
   const handleSave = async () => {
     setLoading(true);
+    const updateData = isSuperAdmin
+      ? { user_gender: userGender, mentor_gender: mentorGender, user_role: userRole }
+      : { user_gender: userGender, mentor_gender: mentorGender };
     const { error } = await supabase.auth.updateUser({
-      data: { user_gender: userGender, mentor_gender: mentorGender, user_role: userRole }
+      data: updateData
     });
     
     // Force refresh the session locally to ensure it's written to localStorage
@@ -59,11 +72,21 @@ export default function SettingsModal({ session, onClose }) {
 
         <div style={{marginBottom:'1rem', textAlign:'right'}}>
           <label style={{display:'block', marginBottom:'0.5rem', fontWeight:'600', color:'#475569'}}>תפקיד במערכת</label>
-          <select value={userRole} onChange={e => setUserRole(e.target.value)} style={{width:'100%', height:'40px', boxSizing:'border-box', padding:'0 0.75rem', borderRadius:'12px', border:'1px solid #cbd5e1', fontFamily:'inherit', fontSize:'1rem', background: '#f8fafc'}}>
-            <option value="principal">מנהל/ת בית ספר</option>
-            <option value="quality_coordinator">רכז/ת איכות</option>
-            <option value="mentor">מנחה (מלווה בית ספרי)</option>
-          </select>
+          {isSuperAdmin ? (
+            <select value={userRole} onChange={e => setUserRole(e.target.value)} style={{width:'100%', height:'40px', boxSizing:'border-box', padding:'0 0.75rem', borderRadius:'12px', border:'1px solid #cbd5e1', fontFamily:'inherit', fontSize:'1rem', background: '#f8fafc'}}>
+              <option value="principal">מנהל/ת בית ספר</option>
+              <option value="quality_coordinator">רכז/ת איכות</option>
+              <option value="mentor">מנחה (מלווה בית ספרי)</option>
+            </select>
+          ) : (
+            <div style={{width:'100%', minHeight:'40px', boxSizing:'border-box', padding:'0.5rem 0.75rem', borderRadius:'12px', border:'1px solid #e2e8f0', background:'#f1f5f9', color:'#475569', fontSize:'0.95rem', fontWeight:'600', display:'flex', alignItems:'center'}}>
+              {schoolRole === 'quality_coordinator'
+                ? 'רכז/ת איכות'
+                : schoolRole === 'mentor'
+                ? 'מנחה (מלווה בית ספרי)'
+                : 'מנהל/ת בית ספר'}
+            </div>
+          )}
         </div>
 
         <div style={{marginBottom:'1.5rem', textAlign:'right'}}>
