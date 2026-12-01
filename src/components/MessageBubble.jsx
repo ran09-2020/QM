@@ -97,6 +97,8 @@ function MessageBubble({ msg, idx, isLast, lastModelMessageRef, startPractice, s
                           if (handleSend) handleSend('שלב אחרי שלב (הצג לי דוגמה נוספת בדיוק לפי התבנית)');
                         } else if (action === 'continue_demo') {
                           if (handleSend) handleSend('כן, להמשיך לשלב הבא');
+                        } else if (action === 'generate_meeting_protocol') {
+                          if (handleSend) handleSend('הפק לי פרוטוקול ישיבת הנהלה תואם לשמירה כמסמך');
                         } else {
                           // Generic fallback
                           if (handleSend) handleSend(String(props.children));

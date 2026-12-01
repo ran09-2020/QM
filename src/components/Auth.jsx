@@ -11,6 +11,7 @@ export default function Auth() {
   const [fullName, setFullName] = useState('');
   const [userGender, setUserGender] = useState('male');
   const [mentorGender, setMentorGender] = useState('male');
+  const [selectedUserRole, setSelectedUserRole] = useState('principal');
   const [message, setMessage] = useState({ type: '', text: '' });
 
   const handleEmailCheck = async (e) => {
@@ -91,6 +92,7 @@ export default function Auth() {
             full_name: fullName,
             user_gender: userGender,
             mentor_gender: mentorGender,
+            user_role: selectedUserRole,
             role: userRole
           }
         }
@@ -210,6 +212,14 @@ export default function Auth() {
                   <option value="female">מנטורית (נקבה)</option>
                 </select>
               </div>
+            </div>
+            <div className="input-group">
+              <label>תפקיד במערכת</label>
+              <select value={selectedUserRole} onChange={(e) => setSelectedUserRole(e.target.value)} style={{width:'100%', padding:'0.75rem', borderRadius:'12px', border:'1px solid var(--panel-border)', fontFamily:'inherit'}}>
+                <option value="principal">מנהל/ת בית ספר</option>
+                <option value="quality_coordinator">רכז/ת איכות</option>
+                <option value="mentor">מנחה (מלווה בית ספרי)</option>
+              </select>
             </div>
             <div className="input-group">
               <label>בחר/י סיסמה</label>

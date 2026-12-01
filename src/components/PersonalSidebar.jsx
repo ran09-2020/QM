@@ -5,17 +5,7 @@ import { applySchoolFilter, getSchoolInsertData } from '../utils/supabaseHelpers
 import { useSchool } from '../contexts/SchoolContext';
 import { X, Compass, ListTodo, Eye, LogOut, Trash2, Plus, Edit2, ChevronDown, ChevronUp, Brain, Download, FileText, Settings, Calendar, Target, Link as LinkIcon, ExternalLink, Navigation, Globe } from 'lucide-react';
 
-const downloadableFiles = [
-  { id: 1, name: 'תבנית אדרת הדג' },
-  { id: 2, name: 'טופס ניהול סיכונים' },
-  { id: 3, name: 'מטריצת אייזנהאואר - דף עבודה' },
-  { id: 4, name: 'מודל RADAR - מחוון' },
-  { id: 5, name: '7 השאלות - טופס ראיון' },
-  { id: 6, name: 'מטריצה לפריסת חזון (דניאל קים) - טופס ריק', url: '/n-star/vision_matrix_blank.docx' },
-  { id: 7, name: 'חזון שקורא לפעולה (4 הזירות) - טופס ריק', url: '/n-star/vision_action_blank.docx' }
-];
-
-const clusters = [
+export const clusters = [
   {
     id: 'cluster1',
     title: 'חזון, ייחודיות וערך',
@@ -38,13 +28,13 @@ const clusters = [
     id: 'cluster4',
     title: 'ניהול תהליכים',
     desc: 'כלים לניהול עבודה סדורה, התמודדות עם משברים ולמידה מאירועים.',
-    tools: 'ניהול תהליכים, ניהול סיכונים, פלסטר למשבר, מעגל למידה מארועים'
+    tools: 'ניהול ישיבות, מיפוי תהליכים, ניהול סיכונים, התחקיר, NGT'
   },
   {
     id: 'cluster5',
     title: 'ניהול תוצאות והשפעה',
     desc: 'כלים למיקוד, מדידת תוצאות, תיעדוף משימות לאור יעדים והערכת אפקטיביות.',
-    tools: 'מודל RADAR, חשיבה תוצאתית, מטריצת אייזנהאואר, MoSCoW'
+    tools: 'מודל RADAR, חשיבה תוצאתית'
   }
 ];
 
@@ -69,17 +59,17 @@ export default function PersonalSidebar({ isOpen, setIsOpen, session, onOpenDash
   const [isPracticeMenuOpen, setIsPracticeMenuOpen] = useState(false);
   const [isTasksOpen, setIsTasksOpen] = useState(false);
   const [isLinksOpen, setIsLinksOpen] = useState(false);
-  const [isRepoOpen, setIsRepoOpen] = useState(false);
   
   const { role, activeSchool } = useSchool();
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (session?.user?.id) {
+    const isDesktop = typeof window !== 'undefined' && window.innerWidth > 768;
+    if ((isOpen || isDesktop) && session?.user?.id) {
       fetchTasks();
       fetchLinks();
     }
-  }, [session, role, activeSchool]);
+  }, [isOpen, session?.user?.id, role, activeSchool?.id]);
 
   const fetchTasks = async () => {
     let query = supabase.from('tasks').select('*').eq('user_id', session.user.id);
@@ -291,7 +281,7 @@ export default function PersonalSidebar({ isOpen, setIsOpen, session, onOpenDash
               }}
             >
               <Calendar size={18} color="#3b82f6" />
-              <h4>סיכום שיחות</h4>
+              <h4>יומן אירועים</h4>
             </div>
           </div>
 
@@ -548,48 +538,6 @@ export default function PersonalSidebar({ isOpen, setIsOpen, session, onOpenDash
                   )}
                 </div>
               </>
-            )}
-          </div>
-
-          {/* 6. Documents Repo Accordion */}
-          <div className="sidebar-section" style={sectionStyle}>
-            <div className="section-header" style={{ cursor: 'pointer', display: 'flex', justifyContent: 'space-between' }} onClick={() => setIsRepoOpen(!isRepoOpen)}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <FileText size={18} color="#ef4444" />
-                <h4>מאגר מסמכים להורדה</h4>
-              </div>
-              <button className="accordion-toggle" style={{ background: 'transparent', border: 'none', color: '#64748b' }}>
-                {isRepoOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-              </button>
-            </div>
-            {isRepoOpen && (
-              <div className="tasks-list">
-                {downloadableFiles.map(file => (
-                  <div key={file.id} className="task-item-container" style={{ padding: '10px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc', borderRadius: '6px', marginBottom: '8px' }}>
-                    <span style={{ fontSize: '0.9rem', color: '#334155', fontWeight: '500' }}>{file.name}</span>
-                    {file.url ? (
-                      <a 
-                        href={file.url}
-                        download
-                        target="_blank"
-                        rel="noreferrer"
-                        style={{ background: '#e0e7ff', border: 'none', color: '#4f46e5', cursor: 'pointer', padding: '6px', borderRadius: '4px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                        title="הורד קובץ"
-                      >
-                        <Download size={16} />
-                      </a>
-                    ) : (
-                      <button 
-                        onClick={() => alert("הקובץ יעלה בקרוב ויחובר ל-Storage!")} 
-                        style={{ background: '#e0e7ff', border: 'none', color: '#4f46e5', cursor: 'pointer', padding: '6px', borderRadius: '4px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                        title="הורד קובץ"
-                      >
-                        <Download size={16} />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
             )}
           </div>
 

@@ -252,7 +252,7 @@ export default function DashboardModal({ session, isOpen, onClose }) {
                             <X size={16} />
                           </button>
                           <strong>מה המשמעות?</strong><br/>
-                          מספר זה מייצג את הדילמות והאתגרים שבחרת לשמור לדיון מעמיק, פנים אל פנים, עם המדריך הבית-ספרי. זהו כלי ניהולי שעוזר לך לאסוף שאלות ממוקדות ולא ללכת לאיבוד בשוטף.<br/>
+                          מספר זה מייצג את הדילמות והאתגרים שבחרת לשמור לדיון מעמיק, פנים אל פנים, עם המנחה (המלווה הבית-ספרי). זהו כלי ניהולי שעוזר לך לאסוף שאלות ממוקדות ולא ללכת לאיבוד בשוטף.<br/>
                           נקודה לחשיבה: האם רשימה זו משקפת את האתגרים הדחופים ביותר שלך כרגע?
                         </div>
                       ) : (
@@ -324,7 +324,7 @@ export default function DashboardModal({ session, isOpen, onClose }) {
                     {/* Section 3: Tasks (Left column, styled Orange) */}
                     <div id="details-tasks" className="dashboard-card" style={{ margin: 0, borderColor: '#fed7aa', backgroundColor: '#fff7ed' }}>
                       <h3 style={{ color: '#c2410c' }}><CheckSquare className="icon-title" style={{ color: '#c2410c' }} /> ממתינים להדרכה</h3>
-                      <p style={{ fontSize: '0.8rem', color: '#ea580c', marginBottom: '1rem' }}>נושאים לדיון הקרוב עם המדריך</p>
+                      <p style={{ fontSize: '0.8rem', color: '#ea580c', marginBottom: '1rem' }}>נושאים לדיון הקרוב עם המנחה</p>
                       
                       {displayGuidanceTasks.length === 0 ? (
                         <p className="empty-state" style={{ color: '#ea580c' }}>אין נושאים כרגע.</p>

@@ -61,7 +61,8 @@ export default function SettingsModal({ session, onClose }) {
           <label style={{display:'block', marginBottom:'0.5rem', fontWeight:'600', color:'#475569'}}>תפקיד במערכת</label>
           <select value={userRole} onChange={e => setUserRole(e.target.value)} style={{width:'100%', height:'40px', boxSizing:'border-box', padding:'0 0.75rem', borderRadius:'12px', border:'1px solid #cbd5e1', fontFamily:'inherit', fontSize:'1rem', background: '#f8fafc'}}>
             <option value="principal">מנהל/ת בית ספר</option>
-            <option value="mentor">מדריך/ה (מלווה מנהלים)</option>
+            <option value="quality_coordinator">רכז/ת איכות</option>
+            <option value="mentor">מנחה (מלווה בית ספרי)</option>
           </select>
         </div>
 

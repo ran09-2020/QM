@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../supabaseClient';
 import { applySchoolFilter } from '../utils/supabaseHelpers';
 import { useSchool } from '../contexts/SchoolContext';
-import { X, Trash2, PlayCircle, Download, Save, FileText, MessageSquare, FlaskConical, ChevronDown, ChevronUp, Copy, Share2 } from 'lucide-react';
+import { X, Trash2, PlayCircle, Download, Save, FileText, MessageSquare, FlaskConical, ChevronDown, ChevronUp, Copy, Share2, BookOpen } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -14,9 +14,11 @@ import { useTags } from './tags/useTags';
 import { TagPicker, ItemTagChips, TagFilterBar, TagManager } from './tags/Tags';
 import { EditableTitle } from './EditableTitle';
 import { renameItem, getSimDisplayTitle } from '../utils/renameItem';
+import ProgressLoader from './ProgressLoader';
+import WorkshopTab from './WorkshopTab';
 
 export default function CalendarModal({ session, isOpen, onClose }) {
-  const [activeTab, setActiveTab] = useState('chats');
+  const [activeTab, setActiveTab] = useState('workshop');
   const [simulations, setSimulations] = useState([]);
   const [artifacts, setArtifacts] = useState([]);
   const [selectedArtifact, setSelectedArtifact] = useState(null);
@@ -67,18 +69,52 @@ export default function CalendarModal({ session, isOpen, onClose }) {
     if (isOpen && session?.user?.id) {
       fetchSimulations();
     }
-  }, [isOpen, session, role, activeSchool]);
+  }, [isOpen, session?.user?.id, role, activeSchool?.id]);
+
+  const [fetchError, setFetchError] = useState(null);
+  const [isLoadingData, setIsLoadingData] = useState(false);
 
   const fetchSimulations = async () => {
-    let query = supabase.from('simulation_summaries').select('*').eq('user_id', session.user.id);
-    query = applySchoolFilter(query, role, activeSchool);
-    const { data } = await query.order('created_at', { ascending: false });
-    if (data) setSimulations(data);
+    setFetchError(null);
+    setIsLoadingData(true);
+    try {
+      let simQuery = supabase
+        .from('simulation_summaries')
+        .select('id, cluster, created_at, custom_title, summary')
+        .eq('user_id', session.user.id);
+      simQuery = applySchoolFilter(simQuery, role, activeSchool);
 
-    let artQuery = supabase.from('saved_artifacts').select('*').eq('user_id', session.user.id).order('created_at', { ascending: false });
-    artQuery = applySchoolFilter(artQuery, role, activeSchool);
-    const { data: artData } = await artQuery;
-    if (artData) setArtifacts(artData);
+      let artQuery = supabase
+        .from('saved_artifacts')
+        .select('id, title, created_at, content')
+        .eq('user_id', session.user.id)
+        .order('created_at', { ascending: false });
+      artQuery = applySchoolFilter(artQuery, role, activeSchool);
+
+      const [
+        { data, error: simError },
+        { data: artData, error: artError }
+      ] = await Promise.all([
+        simQuery.order('created_at', { ascending: false }),
+        artQuery
+      ]);
+
+      if (simError) {
+        console.error('Error fetching simulations:', simError);
+        setFetchError(simError.message);
+      } else if (data) {
+        setSimulations(data);
+      }
+
+      if (artError) {
+        console.error('Error fetching artifacts:', artError);
+        setFetchError(prev => prev || artError.message);
+      } else if (artData) {
+        setArtifacts(artData);
+      }
+    } finally {
+      setIsLoadingData(false);
+    }
   };
 
   const toggleSimulationAccordion = (id) => {
@@ -107,22 +143,9 @@ export default function CalendarModal({ session, isOpen, onClose }) {
     const originalHTML = btn.innerHTML;
     btn.innerHTML = 'שומר...';
     try {
-      const { buildHTMLString } = await import('../utils/markdownToHtml');
-      const rawHTML = buildHTMLString(content, title);
-      const preHtml = `<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>${title || 'מסמך'}</title><style>body, table, td, th, p, h1, h2, h3, h4, h5, h6, li { font-family: Arial, sans-serif !important; }</style></head><body>`;
-      const postHtml = "</body></html>";
-      const fullHtml = preHtml + rawHTML + postHtml;
-      
-      const blob = new Blob(['\ufeff', fullHtml], { type: "application/msword" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = (title || "מסמך") + ".doc";
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      
+      const { exportToDocx } = await import('../utils/exportToDocx');
+      await exportToDocx(content, title);
+
       btn.innerHTML = 'נשמר ✓';
       btn.style.backgroundColor = '#10b981';
       btn.style.color = 'white';
@@ -318,7 +341,7 @@ export default function CalendarModal({ session, isOpen, onClose }) {
               if (domainKey === 'רגשי' && !domainData) domainData = content.domains?.['קהילה'];
               if (domainKey === 'ארגוני-ניהולי' && !domainData) domainData = content.domains?.['ניהולי-ארגוני'];
               
-              const owner = domainData?.owner || 'להשלמה עם המדריך';
+              const owner = domainData?.owner || 'להשלמה עם המנחה';
               const goalsList = domainData?.goals?.length > 0 ? domainData.goals.join(', ') : 'חלל ריק למילוי בשנתון';
               
               return (
@@ -332,7 +355,7 @@ export default function CalendarModal({ session, isOpen, onClose }) {
                   <h4 style={{ margin: '0 0 1rem 0', color: '#0f172a', fontSize: '1.1rem' }}>{domainKey}</h4>
                   <div style={{ marginBottom: '0.5rem', fontSize: '0.95rem' }}>
                     <span style={{ fontWeight: '600', color: '#475569' }}>אחראי: </span>
-                    <span style={{ color: owner === 'להשלמה עם המדריך' ? '#94a3b8' : '#334155', fontStyle: owner === 'להשלמה עם המדריך' ? 'italic' : 'normal' }}>{owner}</span>
+                    <span style={{ color: owner === 'להשלמה עם המנחה' ? '#94a3b8' : '#334155', fontStyle: owner === 'להשלמה עם המנחה' ? 'italic' : 'normal' }}>{owner}</span>
                   </div>
                   <div style={{ fontSize: '0.95rem' }}>
                     <span style={{ fontWeight: '600', color: '#475569' }}>יעדים שנגזרו: </span>
@@ -373,9 +396,20 @@ export default function CalendarModal({ session, isOpen, onClose }) {
     fetchSimulations();
   };
 
-  const resumeSimulation = (sim) => {
-    const chatHistory = sim.messages || sim.history;
-    
+  const resumeSimulation = async (sim) => {
+    let chatHistory = sim.messages || sim.history;
+
+    if (!chatHistory) {
+      const { data, error } = await supabase
+        .from('simulation_summaries')
+        .select('*')
+        .eq('id', sim.id)
+        .single();
+      if (!error && data) {
+        chatHistory = data.messages || data.history;
+      }
+    }
+
     if (!chatHistory) {
       alert("שגיאה: היסטוריית השיחה חסרה עבור רשומה זו ולכן לא ניתן להמשיך אותה.");
       return;
@@ -391,7 +425,7 @@ export default function CalendarModal({ session, isOpen, onClose }) {
     
     const mappedMessages = chatHistory.map(item => {
       let hat = undefined;
-      let text = item.parts[0].text;
+      let text = item?.parts?.[0]?.text || '';
       
       if (item.role === 'model') {
         const hatMatch = text.match(/^\[כובע:\s*(.+?)\]\s*/);
@@ -447,7 +481,19 @@ export default function CalendarModal({ session, isOpen, onClose }) {
           </button>
         </div>
 
-        <div className="no-print" style={{ display: 'flex', borderBottom: '1px solid #e2e8f0' }}>
+        <div className="no-print" style={{ display: 'flex', flexWrap: 'wrap', borderBottom: '1px solid #e2e8f0' }}>
+          <button 
+            onClick={() => { setActiveTab('workshop'); setSelectedArtifact(null); }}
+            style={{ 
+              flex: 1, minWidth: '110px', padding: '0.9rem 0.75rem', background: 'none', border: 'none', 
+              borderBottom: activeTab === 'workshop' ? '2px solid #7e22ce' : '2px solid transparent',
+              color: activeTab === 'workshop' ? '#7e22ce' : '#64748b',
+              fontWeight: activeTab === 'workshop' ? '600' : '400',
+              cursor: 'pointer', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '0.45rem'
+            }}>
+            <BookOpen size={18} />
+            דפי תרגול
+          </button>
           <button 
             onClick={() => setActiveTab('simulations')}
             style={{ 
@@ -486,7 +532,7 @@ export default function CalendarModal({ session, isOpen, onClose }) {
           </button>
         </div>
 
-        {!selectedArtifact && (
+        {!selectedArtifact && activeTab !== 'workshop' && (
           <TagFilterBar
             tagsApi={tagsApi}
             selected={selectedTags}
@@ -499,6 +545,21 @@ export default function CalendarModal({ session, isOpen, onClose }) {
         {showTagManager && <TagManager tagsApi={tagsApi} onClose={() => setShowTagManager(false)} />}
 
         <div className="modal-body-scroll" style={{ padding: '1.5rem', overflowY: 'auto', flex: 1 }}>
+          {activeTab === 'workshop' ? (
+            <WorkshopTab onClose={onClose} />
+          ) : (
+          <>
+          {fetchError && (
+            <div style={{ marginBottom: '1rem', padding: '0.75rem 1rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', color: '#b91c1c', fontSize: '0.9rem' }}>
+              שגיאה בטעינת נתונים מיומן האירועים: {fetchError}
+            </div>
+          )}
+          {isLoadingData && simulations.length === 0 && artifacts.length === 0 ? (
+            <div style={{ padding: '2.5rem 0', display: 'flex', justifyContent: 'center' }}>
+              <ProgressLoader label="טוען שיחות ומסמכים שמורים..." size={76} />
+            </div>
+          ) : (
+          <>
           {activeTab === 'chats' && (
             <div className="tasks-list">
               {chatItems.length === 0 ? (
@@ -724,14 +785,29 @@ export default function CalendarModal({ session, isOpen, onClose }) {
                             background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '6px',
                             padding: '0.5rem 0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem',
                             cursor: 'pointer', color: '#059669', fontSize: '0.9rem', fontWeight: '500'
-                          }} onClick={() => {
+                          }} onClick={async () => {
                               const resumeSim = simulations.find(s => s.id === art.simulation_id);
-                              if (resumeSim) resumeSimulation(resumeSim);
-                              else {
-                                if (art.chat_history) {
-                                  sessionStorage.setItem('reg_messages', JSON.stringify(art.chat_history));
+                              if (resumeSim) {
+                                await resumeSimulation(resumeSim);
+                              } else {
+                                let historyData = art.chat_history;
+                                if (!historyData) {
+                                  const { data } = await supabase
+                                    .from('saved_artifacts')
+                                    .select('chat_history')
+                                    .eq('id', art.id)
+                                    .single();
+                                  historyData = data?.chat_history;
+                                }
+                                if (historyData) {
+                                  const geminiHist = historyData
+                                    .filter(m => m.role === 'user' || m.role === 'model')
+                                    .map(m => ({ role: m.role, parts: [{ text: m.text || '' }] }));
+                                  loadChatHistory(geminiHist);
+                                  sessionStorage.setItem('reg_messages', JSON.stringify(historyData));
                                   window.dispatchEvent(new Event('load_resumed_chat'));
                                   onClose();
+                                  navigate('/');
                                 } else {
                                   alert("לא ניתן לשחזר את השיחה (היסטוריה חסרה במסד הנתונים)");
                                 }
@@ -767,6 +843,10 @@ export default function CalendarModal({ session, isOpen, onClose }) {
                 )
               )}
             </div>
+          )}
+          </>
+          )}
+          </>
           )}
         </div>
       </div>

@@ -6,19 +6,23 @@ const SchoolContext = createContext();
 export function SchoolProvider({ children, session }) {
   const [schools, setSchools] = useState([]);
   const [activeSchool, setActiveSchool] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
 
   const role = session?.user?.user_metadata?.user_role || 'principal';
 
+  const userId = session?.user?.id;
+
   useEffect(() => {
-    if (role === 'mentor' && session?.user) {
+    if (role === 'mentor' && userId) {
+      setSchools([NEUTRAL_SCHOOL]);
+      setActiveSchool((prev) => prev || NEUTRAL_SCHOOL);
       loadSchools();
     } else {
       setSchools([]);
       setActiveSchool(null);
       setLoading(false);
     }
-  }, [role, session]);
+  }, [role, userId]);
 
   
   const NEUTRAL_SCHOOL = {
@@ -28,25 +32,30 @@ export function SchoolProvider({ children, session }) {
     is_neutral: true
   };
   const loadSchools = async () => {
-    setLoading(true);
+    if (!userId) return;
     const { data, error } = await supabase
       .from('schools')
       .select('*')
-      .eq('mentor_id', session.user.id)
+      .eq('mentor_id', userId)
       .order('created_at', { ascending: true });
       
     if (!error && data) {
       // TEMP FIX FOR COLORS:
       const schoolsWithoutColor = data.filter(s => !s.theme_color || s.theme_color === '#4F46E5');
+      let resolvedData = data;
       if (schoolsWithoutColor.length > 0) {
-        for (let i = 0; i < schoolsWithoutColor.length; i++) {
-          const newColor = PRESET_COLORS[i % PRESET_COLORS.length];
-          await supabase.from('schools').update({ theme_color: newColor }).eq('id', schoolsWithoutColor[i].id);
-        }
-        return loadSchools(); // reload with new colors
+        const colorUpdates = new Map();
+        await Promise.all(
+          schoolsWithoutColor.map((s, i) => {
+            const newColor = PRESET_COLORS[i % PRESET_COLORS.length];
+            colorUpdates.set(s.id, newColor);
+            return supabase.from('schools').update({ theme_color: newColor }).eq('id', s.id);
+          })
+        );
+        resolvedData = data.map(s => colorUpdates.has(s.id) ? { ...s, theme_color: colorUpdates.get(s.id) } : s);
       }
 
-      const allSchools = [NEUTRAL_SCHOOL, ...data];
+      const allSchools = [NEUTRAL_SCHOOL, ...resolvedData];
       setSchools(allSchools);
       const savedSchoolId = localStorage.getItem('activeSchoolId');
       if (savedSchoolId && allSchools.find(s => s.id === savedSchoolId)) {

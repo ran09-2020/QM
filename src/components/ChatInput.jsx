@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Send, Loader2, Paperclip, X, File as FileIcon } from 'lucide-react';
-import mammoth from 'mammoth';
-import * as XLSX from 'xlsx';
+import { extractAttachedFile } from '../utils/extractFileContent';
 
 function ChatInput({
   isLoading,
@@ -36,32 +35,9 @@ function ChatInput({
     
     setIsExtractingFile(true);
     try {
-      const fileType = file.type;
-      const fileName = file.name;
-      
-      if (fileType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' || fileName.endsWith('.docx')) {
-        const arrayBuffer = await file.arrayBuffer();
-        const result = await mammoth.extractRawText({ arrayBuffer });
-        setAttachedFile({ name: fileName, type: 'text', data: result.value });
-      }
-      else if (fileType === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' || fileType === 'application/vnd.ms-excel' || fileName.endsWith('.xlsx') || fileName.endsWith('.xls') || fileName.endsWith('.csv')) {
-        const arrayBuffer = await file.arrayBuffer();
-        const workbook = XLSX.read(arrayBuffer, { type: 'array' });
-        let extractedText = '';
-        workbook.SheetNames.forEach(sheetName => {
-          extractedText += `\n--- גיליון: ${sheetName} ---\n`;
-          const worksheet = workbook.Sheets[sheetName];
-          extractedText += XLSX.utils.sheet_to_csv(worksheet);
-        });
-        setAttachedFile({ name: fileName, type: 'text', data: extractedText });
-      }
-      else if (fileType.startsWith('image/') || fileType === 'application/pdf') {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          const base64String = reader.result.split(',')[1];
-          setAttachedFile({ name: fileName, type: 'inlineData', mimeType: fileType, data: base64String });
-        };
-        reader.readAsDataURL(file);
+      const extracted = await extractAttachedFile(file);
+      if (extracted) {
+        setAttachedFile(extracted);
       } else {
         alert("סוג קובץ לא נתמך. אנא בחר קובץ Word, Excel, PDF או תמונה.");
       }
@@ -95,24 +71,16 @@ function ChatInput({
   };
 
   const userMessageCount = messages.filter(m => m.role === 'user').length;
-  const showAllButtons = userMessageCount > 2 || (userMessageCount === 2 && !isLoading);
+  const showAllButtons = userMessageCount > 1 || (userMessageCount === 1 && !isLoading);
 
   return (
     <div className="chat-input-wrapper" style={isSimulationMode ? { paddingTop: '0.5rem' } : {}}>
-      {!isSimulationMode && (
+      {!isSimulationMode && showAllButtons && (
         <div className="action-pills">
-          <button className="pill-btn" onClick={() => handlePillClick('אתגר ניהולי')}>אתגר ניהולי 🧩</button>
-          {showAllButtons && (
-            <>
-              <button className="pill-btn" onClick={() => handlePillClick('הצעת כלי')}>הצעת כלי 🛠️</button>
-              <button className="pill-btn" onClick={() => handlePillClick('אתגר אותי')}>אתגר אותי 🎯</button>
-              <button className="pill-btn" onClick={() => handlePillClick('הצעד הבא')}>הצעד הבא 🚀</button>
-              <button className="pill-btn" onClick={() => handlePillClick('תמצית שיחה')}>תמצית שיחה 📋</button>
-            </>
-          )}
-          <button className="pill-btn" onClick={() => handlePillClick('תנסח/תבנה לי...')}>
-            {mentorGender === 'female' ? 'תנסחי/תבני לי...' : 'תנסח/תבנה לי...'} 📝
-          </button>
+          <button className="pill-btn" onClick={() => handlePillClick('הצעת כלי')}>הצעת כלי 🛠️</button>
+          <button className="pill-btn" onClick={() => handlePillClick('אתגר אותי')}>אתגר אותי 🎯</button>
+          <button className="pill-btn" onClick={() => handlePillClick('הצעד הבא')}>הצעד הבא 🚀</button>
+          <button className="pill-btn" onClick={() => handlePillClick('תמצית שיחה')}>תמצית שיחה 📋</button>
         </div>
       )}
       

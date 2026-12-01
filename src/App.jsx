@@ -1,24 +1,31 @@
-import React, { useState, useEffect, useRef } from 'react';
-import VisionDemo from './components/VisionDemo';
-import VisionDemoReverse from './components/VisionDemoReverse';
-import VisionDemoDialogue from './components/VisionDemoDialogue';
-import VisionDemoSandbox from './components/VisionDemoSandbox';
-import VisionDemoDiagnostic from './components/VisionDemoDiagnostic';
-import VisionDemoHub from './components/VisionDemoHub';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { HashRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { supabase } from './supabaseClient';
-import Auth from './components/Auth';
-import TopNav from './components/TopNav';
-import PersonalSidebar from './components/PersonalSidebar';
-import ChatInterface from './components/ChatInterface';
-import DashboardModal from './components/DashboardModal';
-import SettingsModal from './components/SettingsModal';
-import CalendarModal from './components/CalendarModal';
 import { Loader2 } from 'lucide-react';
 import { SchoolProvider, useSchool } from './contexts/SchoolContext';
 import { useTracker } from './hooks/useTracker';
-import AdminStats from './pages/AdminStats';
-import AdminUsers from './pages/AdminUsers';
+import ProgressLoader from './components/ProgressLoader';
+
+const VisionCourseHub = lazy(() => import('./components/vision/VisionCourseHub'));
+const VisionAnatomy = lazy(() => import('./components/vision/VisionAnatomy'));
+const VisionLab = lazy(() => import('./components/vision/VisionLab'));
+const VisionRoadmap = lazy(() => import('./components/vision/VisionRoadmap'));
+const Auth = lazy(() => import('./components/Auth'));
+const TopNav = lazy(() => import('./components/TopNav'));
+const PersonalSidebar = lazy(() => import('./components/PersonalSidebar'));
+const ChatInterface = lazy(() => import('./components/ChatInterface'));
+const DashboardModal = lazy(() => import('./components/DashboardModal'));
+const SettingsModal = lazy(() => import('./components/SettingsModal'));
+const CalendarModal = lazy(() => import('./components/CalendarModal'));
+const WelcomeModal = lazy(() => import('./components/WelcomeModal'));
+const AdminStats = lazy(() => import('./pages/AdminStats'));
+const AdminUsers = lazy(() => import('./pages/AdminUsers'));
+
+const FullScreenLoader = () => (
+  <div className="loading-screen" style={{ height: '100vh', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+    <ProgressLoader label="טוען את המערכת..." size={84} />
+  </div>
+);
 
 
 const TrackerComponent = () => {
@@ -100,11 +107,7 @@ function AppContent({ session }) {
   const { role, activeSchool, loading: schoolLoading } = useSchool();
 
   if (schoolLoading) {
-    return (
-      <div className="loading-screen" style={{ height: '100vh', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-        <Loader2 className="animate-spin" size={48} style={{ color: 'var(--accent-color)' }}/>
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   const appStyle = role === 'mentor' 
@@ -138,39 +141,44 @@ function AppContent({ session }) {
           <div className="page-wrapper">
             <Routes>
               <Route path="/" element={<ErrorBoundary><ChatInterface session={session} isSimulationMode={false} /></ErrorBoundary>} />
-              <Route path="/vision-demo" element={<ErrorBoundary><VisionDemoHub /></ErrorBoundary>} />
-              <Route path="/vision-demo-linear" element={<ErrorBoundary><VisionDemo /></ErrorBoundary>} />
-              <Route path="/vision-demo-reverse" element={<ErrorBoundary><VisionDemoReverse /></ErrorBoundary>} />
-              <Route path="/vision-demo-dialogue" element={<ErrorBoundary><VisionDemoDialogue /></ErrorBoundary>} />
-              <Route path="/vision-demo-sandbox" element={<ErrorBoundary><VisionDemoSandbox /></ErrorBoundary>} />
-              <Route path="/vision-demo-diagnostic" element={<ErrorBoundary><VisionDemoDiagnostic /></ErrorBoundary>} />
+              <Route path="/vision-demo" element={<ErrorBoundary><VisionCourseHub /></ErrorBoundary>} />
+              <Route path="/vision-demo/stations" element={<Navigate to="/vision-demo" replace />} />
+              <Route path="/vision-demo/anatomy" element={<ErrorBoundary><VisionAnatomy /></ErrorBoundary>} />
+              <Route path="/vision-demo/lab" element={<ErrorBoundary><VisionLab /></ErrorBoundary>} />
+              <Route path="/vision-demo/roadmap" element={<ErrorBoundary><VisionRoadmap /></ErrorBoundary>} />
               <Route path="/simulation" element={<ErrorBoundary><ChatInterface session={session} isSimulationMode={true} /></ErrorBoundary>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </div>
         </main>
 
-        <DashboardModal 
-          isOpen={isDashboardModalOpen} 
-          onClose={() => setIsDashboardModalOpen(false)} 
-          session={session} 
-        />
+        <Suspense fallback={null}>
+          {isDashboardModalOpen && (
+            <DashboardModal 
+              isOpen={isDashboardModalOpen} 
+              onClose={() => setIsDashboardModalOpen(false)} 
+              session={session} 
+            />
+          )}
 
-        {isSettingsOpen && (
-          <SettingsModal 
-            isOpen={isSettingsOpen} 
-            onClose={() => setIsSettingsOpen(false)} 
-            session={session} 
-          />
-        )}
-        
-        {isCalendarOpen && (
-          <CalendarModal 
-            isOpen={isCalendarOpen} 
-            onClose={() => setIsCalendarOpen(false)} 
-            session={session} 
-          />
-        )}
+          {isSettingsOpen && (
+            <SettingsModal 
+              isOpen={isSettingsOpen} 
+              onClose={() => setIsSettingsOpen(false)} 
+              session={session} 
+            />
+          )}
+          
+          {isCalendarOpen && (
+            <CalendarModal 
+              isOpen={isCalendarOpen} 
+              onClose={() => setIsCalendarOpen(false)} 
+              session={session} 
+            />
+          )}
+
+          <WelcomeModal />
+        </Suspense>
       </div>
   );
 }
@@ -184,6 +192,12 @@ function App() {
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
 
   useEffect(() => {
+    // Preload primary UI chunks in parallel with session check to eliminate network waterfall
+    import('./components/ChatInterface');
+    import('./components/TopNav');
+    import('./components/PersonalSidebar');
+    import('./components/WelcomeModal');
+
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session);
       setLoading(false);
@@ -199,31 +213,33 @@ function App() {
   }, []);
 
   if (loading) {
-    return (
-      <div className="loading-screen" style={{ height: '100vh', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-        <Loader2 className="animate-spin" size={48} style={{ color: 'var(--accent-color)' }}/>
-      </div>
-    );
+    return <FullScreenLoader />;
   }
 
   if (!session) {
-    return <Auth />;
+    return (
+      <Suspense fallback={<FullScreenLoader />}>
+        <Auth />
+      </Suspense>
+    );
   }
 
   return (
     <Router>
       <TrackerComponent />
-      <Routes>
-        <Route path="/admin-stats" element={<ErrorBoundary><AdminStats /></ErrorBoundary>} />
-        <Route path="/admin-users" element={<ErrorBoundary><AdminUsers /></ErrorBoundary>} />
-        <Route path="/*" element={
-          !session ? <Auth /> : (
-            <SchoolProvider session={session}>
-              <AppContent session={session} />
-            </SchoolProvider>
-          )
-        } />
-      </Routes>
+      <Suspense fallback={<FullScreenLoader />}>
+        <Routes>
+          <Route path="/admin-stats" element={<ErrorBoundary><AdminStats /></ErrorBoundary>} />
+          <Route path="/admin-users" element={<ErrorBoundary><AdminUsers /></ErrorBoundary>} />
+          <Route path="/*" element={
+            !session ? <Auth /> : (
+              <SchoolProvider session={session}>
+                <AppContent session={session} />
+              </SchoolProvider>
+            )
+          } />
+        </Routes>
+      </Suspense>
     </Router>
   );
 }

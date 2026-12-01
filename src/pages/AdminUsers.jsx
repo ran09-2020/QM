@@ -6,8 +6,9 @@ import './AdminUsers.css';
 const ROLE_LABELS = {
   'super_admin': 'מנהל על',
   'principal': 'מנהל בית ספר',
-  'instructor': 'מדריך/ה',
-  'staff': 'צוות איכות/מורה'
+  'quality_coordinator': 'רכז/ת איכות',
+  'instructor': 'מנחה (מלווה בית ספרי)',
+  'staff': 'רכז/ת איכות'
 };
 
 const AdminUsers = () => {
@@ -217,8 +218,8 @@ const AdminUsers = () => {
                 onChange={(e) => setNewRole(e.target.value)} 
                 className="admin-select"
               >
-                <option value="staff">צוות איכות/מורה</option>
-                <option value="instructor">מדריך/ה (מלווה)</option>
+                <option value="staff">רכז/ת איכות</option>
+                <option value="instructor">מנחה (מלווה בית ספרי)</option>
                 <option value="principal">מנהל בית ספר</option>
                 <option value="super_admin">מנהל על (Super Admin)</option>
               </select>
@@ -245,7 +246,7 @@ const AdminUsers = () => {
             <tbody>
               {users.length === 0 ? (
                 <tr>
-                  <td colSpan="4">
+                  <td colSpan="5">
                     <div className="admin-empty-state">
                       אין משתמשים מורשים במערכת
                     </div>
@@ -265,8 +266,8 @@ const AdminUsers = () => {
                           className="admin-select"
                           style={{padding: '0.25rem', fontSize: '0.875rem', width: 'auto'}}
                         >
-                          <option value="staff">צוות איכות/מורה</option>
-                          <option value="instructor">מדריך/ה (מלווה)</option>
+                          <option value="staff">רכז/ת איכות</option>
+                          <option value="instructor">מנחה (מלווה בית ספרי)</option>
                           <option value="principal">מנהל בית ספר</option>
                           <option value="super_admin">מנהל על (Super Admin)</option>
                         </select>

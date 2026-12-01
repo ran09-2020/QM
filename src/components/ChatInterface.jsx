@@ -1,14 +1,14 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, Suspense, lazy } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import PdfViewer from './PdfViewer';
 import rehypeRaw from 'rehype-raw';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Send, Loader2, Lightbulb, PenTool, Map, BookOpen, Users, FlaskConical, LogOut, BookOpenCheck, Save, RefreshCw, Paperclip, X, File as FileIcon, Download, DoorOpen, MessageSquare, ChevronDown, Plus, Copy } from 'lucide-react';
-import { sendMessageToGemini, sendSimulationMessageToGemini, clearSimulationHistory, clearChatHistory , extractArtifactJSON } from '../services/gemini';
-import mammoth from 'mammoth';
-import * as XLSX from 'xlsx';
+import { sendMessageToGemini, sendSimulationMessageToGemini, clearSimulationHistory, clearChatHistory, extractArtifactJSON, appendToChatHistory } from '../services/gemini';
+import { extractAttachedFile } from '../utils/extractFileContent';
 import { copyToClipboard } from '../utils/clipboard';
+
+const PdfViewer = lazy(() => import('./PdfViewer'));
 import { buildHTMLString } from '../utils/markdownToHtml';
 import { supabase } from '../supabaseClient';
 import { getSchoolInsertData } from '../utils/supabaseHelpers';
@@ -24,7 +24,7 @@ function ChatInterface({ session, isSimulationMode = false }) {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
 
   const handleAddSchool = async () => {
-    const name = prompt('הכנס שם לבית הספר החדש (לדוגמה: "תיכון אילן רמון"):');
+    const name = prompt('הכנס שם לבית הספר החדש (לדוגמה: "בית חינוך אילן רמון"):');
     if (name) {
       await addSchool(name);
       setIsDropdownOpen(false);
@@ -47,11 +47,13 @@ function ChatInterface({ session, isSimulationMode = false }) {
   const [renameToast, setRenameToast] = useState(null); // { type, id, title, label }
   
   // File Attachment State
-  const [attachedFile, setAttachedFile] = useState(null);
+  const [attachedFiles, setAttachedFiles] = useState([]);
   const [isExtractingFile, setIsExtractingFile] = useState(false);
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [savingMsgIndex, setSavingMsgIndex] = useState(null);
+  const [showAttachMenu, setShowAttachMenu] = useState(false);
   const fileInputRef = useRef(null);
+  const imageInputRef = useRef(null);
   
   const [loadingProgress, setLoadingProgress] = useState(0);
 
@@ -84,7 +86,7 @@ function ChatInterface({ session, isSimulationMode = false }) {
 
   useEffect(() => {
     const userMessageCount = messages.filter(m => m.role === 'user').length;
-    const currentShowAllButtons = userMessageCount > 2 || (userMessageCount === 2 && !isLoading);
+    const currentShowAllButtons = userMessageCount > 1 || (userMessageCount === 1 && !isLoading);
     
     if (!previousShowAllButtons.current && currentShowAllButtons && !isSimulationMode) {
       try {
@@ -124,7 +126,11 @@ function ChatInterface({ session, isSimulationMode = false }) {
       const savedMessages = sessionStorage.getItem('sim_messages');
       
       if (savedCluster === cluster.title && savedMessages) {
-        setMessages(JSON.parse(savedMessages));
+        try {
+          setMessages(JSON.parse(savedMessages));
+        } catch {
+          sessionStorage.removeItem('sim_messages');
+        }
       } else {
         sessionStorage.setItem('sim_cluster_title', cluster.title);
         clearSimulationHistory();
@@ -159,10 +165,11 @@ ${chooseStr}`,
 
           'ניהול תהליכים': `**אשכול ניהול תהליכים:** הכלים העומדים לרשותך
 
-- **ניהול תהליכים**: הבניית רצף פעולות, מדידתן והבטחת איכות הביצוע. [לתירגול](#practice:ניהול_תהליכים)
+- **ניהול ישיבות**: תכנון והנחיית ישיבות אפקטיביות מבוססות מטרה, שלבים וקבלת החלטות. [לתירגול](#practice:ניהול_ישיבות)
+- **מיפוי תהליכים**: שרטוט חזותי של רצף הפעולות, בעלי התפקידים ונקודות הבקרה בתהליך. [לתירגול](#practice:מיפוי_תהליכים)
 - **ניהול סיכונים**: זיהוי, הערכה וטיפול מונע בסיכונים פוטנציאליים. [לתירגול](#practice:ניהול_סיכונים)
-- **פלסטר למשבר**: טיפול מהיר וממוקד במשבר מיידי ללא זמן לתכנון ארוך. [לתירגול](#practice:פלסטר_למשבר)
-- **מעגל למידה מארועים**: תחקור אירוע (טוב או רע) לשם הפקת לקחים ושיפור מתמיד. [לתירגול](#practice:מעגל_למידה_מארועים)
+- **התחקיר**: מתודולוגיה להפקת לקחים ושיפור האפקטיביות הארגונית. [לתירגול](#practice:התחקיר)
+- **NGT**: מטריצה לתיעדוף נושאים ואירועים בצוות כאשר אין נתונים להכרעה. [לתירגול](#practice:NGT)
 
 ${chooseStr}`,
 
@@ -170,8 +177,6 @@ ${chooseStr}`,
 
 - **מודל RADAR**: הערכת ביצועים בארגון מבוסס תוצאות, גישות, פריסה והערכה. [לתירגול](#practice:מודל_RADAR)
 - **חשיבה תוצאתית**: מיקוד בהשפעה ובתפוקות במקום רק בפעולות. [לתירגול](#practice:חשיבה_תוצאתית)
-- **מטריצת אייזנהאואר**: תעדוף משימות שוטפות על בסיס דחיפות וחשיבות. [לתירגול](#practice:מטריצת_אייזנהאואר)
-- **MoSCoW**: תעדוף דרישות ופיצ'רים לפני יציאה לדרך בפרויקטים. [לתירגול](#practice:MoSCoW)
 
 ${chooseStr}`
         };
@@ -209,24 +214,30 @@ ${chooseStr}`
   }, [isSimulationMode, cluster, userGender, mentorHat, navigate]);
 
   useEffect(() => {
-    if (messages.length > 0) {
+    if (messages.length === 0) return;
+    const delay = isLoading ? 600 : 0;
+    const timer = setTimeout(() => {
       try {
         const messagesToSave = messages.map(m => {
+          let updated = m;
           if (m.file && m.file.data) {
-            return { ...m, file: { ...m.file, data: null } }; // Strip all heavy data to avoid QuotaExceededError
+            updated = { ...updated, file: { ...m.file, data: null } };
           }
-          return m;
+          if (Array.isArray(m.files) && m.files.some(f => f?.data)) {
+            updated = { ...updated, files: m.files.map(f => (f?.data ? { ...f, data: null } : f)) };
+          }
+          return updated;
         });
-        if (isSimulationMode) {
-          sessionStorage.setItem('sim_messages', JSON.stringify(messagesToSave));
-        } else {
-          sessionStorage.setItem('reg_messages', JSON.stringify(messagesToSave));
-        }
+        sessionStorage.setItem(
+          isSimulationMode ? 'sim_messages' : 'reg_messages',
+          JSON.stringify(messagesToSave)
+        );
       } catch (e) {
         console.error("Storage error:", e);
       }
-    }
-  }, [messages, isSimulationMode]);
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [messages, isSimulationMode, isLoading]);
 
   useEffect(() => {
     if (messages.length === 0) return;
@@ -267,49 +278,63 @@ ${chooseStr}`
       }
     };
 
+    const handlePrefillWorkshopPrompt = (e) => {
+      if (!isSimulationMode && e?.detail?.prompt) {
+        setInput(e.detail.prompt);
+      }
+    };
+
+    if (!isSimulationMode) {
+      const pendingPrompt = sessionStorage.getItem('workshop_prefill_prompt');
+      if (pendingPrompt) {
+        sessionStorage.removeItem('workshop_prefill_prompt');
+        setInput(pendingPrompt);
+      }
+    }
+
     window.addEventListener('force_reset_chat', handleForceReset);
     window.addEventListener('load_resumed_chat', handleLoadResumed);
     window.addEventListener('trigger_save_artifact', handleSaveArtifact);
+    window.addEventListener('prefill_workshop_prompt', handlePrefillWorkshopPrompt);
     return () => {
        window.removeEventListener('force_reset_chat', handleForceReset);
        window.removeEventListener('load_resumed_chat', handleLoadResumed);
        window.removeEventListener('trigger_save_artifact', handleSaveArtifact);
+       window.removeEventListener('prefill_workshop_prompt', handlePrefillWorkshopPrompt);
     };
   }, [isSimulationMode, mentorHat]);
 
   const handlePillClick = async (pillLabel) => {
-    const isNewChat = messages.filter(m => m.role === 'user').length < 2;
+    if (isLoading) return;
+    const isNewChat = messages.filter(m => m.role === 'user').length === 0;
     let promptToSend = pillLabel;
-    
-    const replyMale = mentorGender === 'female' ? 'השיבי לי' : 'השב לי';
-    const replyFemale = mentorGender === 'female' ? 'השיבי לי' : 'השב לי';
-    const replyStr = userGender === 'female' ? replyFemale : replyMale;
+    let instantReply = null;
 
     if (isNewChat) {
       switch(pillLabel) {
         case 'אתגר ניהולי':
-          promptToSend = userGender === 'female'
-            ? `${replyStr} אך ורק במשפט הבא וללא שום מילה נוספת (ללא הקדמות): 'מהו האתגר הניהולי שאת מתמודדת איתו כעת?'`
-            : `${replyStr} אך ורק במשפט הבא וללא שום מילה נוספת (ללא הקדמות): 'מהו האתגר הניהולי שאתה מתמודד איתו כעת?'`;
+          instantReply = userGender === 'female'
+            ? 'מהו האתגר הניהולי שאת מתמודדת איתו כעת?'
+            : 'מהו האתגר הניהולי שאתה מתמודד איתו כעת?';
           break;
         case 'אתגר אותי':
-          promptToSend = `${replyStr} אך ורק במשפט הבא וללא שום מילה נוספת (ללא הקדמות): 'עדיין לא התחלנו לשוחח. אין לי על מה לאתגר אותך'`;
+          instantReply = 'עדיין לא התחלנו לשוחח. אין לי על מה לאתגר אותך';
           break;
         case 'הצעת כלי':
-          promptToSend = userGender === 'female'
-            ? `${replyStr} אך ורק במשפט הבא וללא שום מילה נוספת (ללא הקדמות): 'לאיזו בעיה או צורך ניהולי תרצי שאציע כלי?'`
-            : `${replyStr} אך ורק במשפט הבא וללא שום מילה נוספת (ללא הקדמות): 'לאיזו בעיה או צורך ניהולי תרצה שאציע כלי?'`;
+          instantReply = userGender === 'female'
+            ? 'לאיזו בעיה או צורך ניהולי תרצי שאציע כלי?'
+            : 'לאיזו בעיה או צורך ניהולי תרצה שאציע כלי?';
           break;
         case 'הצעד הבא':
-          promptToSend = `${replyStr} אך ורק במשפט הבא וללא שום מילה נוספת (ללא הקדמות): 'הצעד הבא של מה? לא שוחחנו על כלום עדיין'`;
+          instantReply = 'הצעד הבא של מה? לא שוחחנו על כלום עדיין';
           break;
         case 'תמצית שיחה':
-          promptToSend = `${replyStr} אך ורק במשפט הבא וללא שום מילה נוספת (ללא הקדמות): 'עדיין לא התחלנו לשוחח. אין מה לתמצת'`;
+          instantReply = 'עדיין לא התחלנו לשוחח. אין מה לתמצת';
           break;
         case 'תנסח/תבנה לי...':
-          promptToSend = userGender === 'female'
-            ? `${replyStr} אך ורק במשפט הבא וללא שום מילה נוספת (ללא הקדמות): 'בשמחה. מכיוון שעדיין לא שוחחנו ואין לי חומר רקע, אנא פרטי לי בקצרה איזה מסמך או תבנית תרצי שאבנה עבורך ובאיזה נושא.'`
-            : `${replyStr} אך ורק במשפט הבא וללא שום מילה נוספת (ללא הקדמות): 'בשמחה. מכיוון שעדיין לא שוחחנו ואין לי חומר רקע, אנא פרט לי בקצרה איזה מסמך או תבנית תרצה שאבנה עבורך ובאיזה נושא.'`;
+          instantReply = userGender === 'female'
+            ? 'בשמחה. מכיוון שעדיין לא שוחחנו ואין לי חומר רקע, אנא פרטי לי בקצרה איזה מסמך או תבנית תרצי שאבנה עבורך ובאיזה נושא.'
+            : 'בשמחה. מכיוון שעדיין לא שוחחנו ואין לי חומר רקע, אנא פרט לי בקצרה איזה מסמך או תבנית תרצה שאבנה עבורך ובאיזה נושא.';
           break;
       }
     } else {
@@ -340,15 +365,21 @@ ${chooseStr}`
             : "אנא סכם את עיקרי השיחה שלנו עד כה, וציין תובנות מרכזיות או משימות ברורות שעלו ממנה.";
           break;
         case 'תנסח/תבנה לי...':
-          promptToSend = mentorGender === 'female'
-            ? (userGender === 'female' 
-               ? `${replyStr} אך ורק במשפט הבא וללא שום מילה נוספת (ללא הקדמות): 'איזה מסמך או תבנית תרצי שאנסח או אבנה עבורך על בסיס השיחה שלנו?'`
-               : `${replyStr} אך ורק במשפט הבא וללא שום מילה נוספת (ללא הקדמות): 'איזה מסמך או תבנית תרצה שאנסח או אבנה עבורך על בסיס השיחה שלנו?'`)
-            : (userGender === 'female'
-               ? `${replyStr} אך ורק במשפט הבא וללא שום מילה נוספת (ללא הקדמות): 'איזה מסמך או תבנית תרצי שאנסח או אבנה עבורך על בסיס השיחה שלנו?'`
-               : `${replyStr} אך ורק במשפט הבא וללא שום מילה נוספת (ללא הקדמות): 'איזה מסמך או תבנית תרצה שאנסח או אבנה עבורך על בסיס השיחה שלנו?'`);
+          instantReply = userGender === 'female'
+            ? 'איזה מסמך או תבנית תרצי שאנסח או אבנה עבורך על בסיס השיחה שלנו?'
+            : 'איזה מסמך או תבנית תרצה שאנסח או אבנה עבורך על בסיס השיחה שלנו?';
           break;
       }
+    }
+
+    if (instantReply) {
+      appendToChatHistory(pillLabel, instantReply);
+      setMessages(prev => [
+        ...prev,
+        { role: 'user', text: pillLabel },
+        { role: 'model', text: instantReply, hat: mentorHat }
+      ]);
+      return;
     }
 
     handleSend(pillLabel, promptToSend);
@@ -357,26 +388,54 @@ ${chooseStr}`
   const handleSend = async (overrideText = null, hiddenPrompt = null) => {
     if (isLoading) return;
     const textToSend = overrideText || input;
-    if (!textToSend.trim() && !attachedFile) return;
+    if (!textToSend.trim() && attachedFiles.length === 0) return;
 
-    // Create a local reference to the file and clear state immediately so user can type
-    const fileToSend = attachedFile;
+    // Create a local reference to the files and clear state immediately so user can type
+    const filesToSend = attachedFiles;
     
     setInput('');
-    setAttachedFile(null);
+    setAttachedFiles([]);
     if (fileInputRef.current) fileInputRef.current.value = '';
+    if (imageInputRef.current) imageInputRef.current.value = '';
 
-    const newMessages = [...messages, { role: 'user', text: textToSend, file: fileToSend }];
+    const newMessages = [...messages, { role: 'user', text: textToSend, files: filesToSend }];
     setMessages(newMessages);
     setIsLoading(true);
+
+    const initialModelMsgIndex = newMessages.length;
+    let hasStreamedChunk = false;
+
+    const updateMessageCallback = (chunkText) => {
+      let streamHat = null;
+      let cleanText = chunkText;
+      const hatMatch = cleanText.match(/(?:\*\*|__)?\[כובע:\s*([^\]]+)\](?:\*\*|__)?\s*/);
+      if (hatMatch) {
+        streamHat = hatMatch[1].trim();
+        cleanText = cleanText.replace(hatMatch[0], '');
+      } else if (isSimulationMode) {
+        streamHat = 'מאמן';
+      }
+
+      cleanText = cleanText.replace(/<br\s*\/?>/gi, ' ');
+      cleanText = cleanText.replace(/\[TOOL_PRACTICED:\s*(.+?)\]/g, '').trim();
+
+      if (!cleanText) return;
+      hasStreamedChunk = true;
+
+      setMessages(prev => {
+        const updated = [...prev];
+        updated[initialModelMsgIndex] = { role: 'model', text: cleanText, hat: streamHat };
+        return updated;
+      });
+    };
 
     try {
       let responseText = '';
       const textForGemini = hiddenPrompt || textToSend;
       if (isSimulationMode) {
-        responseText = await sendSimulationMessageToGemini(textForGemini, cluster.title, cluster.tools, userRole, userGender, mentorGender, fileToSend);
+        responseText = await sendSimulationMessageToGemini(textForGemini, cluster.title, cluster.tools, userRole, userGender, mentorGender, filesToSend, updateMessageCallback);
       } else {
-        responseText = await sendMessageToGemini(textForGemini, userRole, userGender, mentorGender, fileToSend);
+        responseText = await sendMessageToGemini(textForGemini, userRole, userGender, mentorGender, filesToSend, updateMessageCallback);
       }
       let activeHat = null;
       const hatMatch = responseText.match(/(?:\*\*|__)?\[כובע:\s*([^\]]+)\](?:\*\*|__)?\s*/);
@@ -394,12 +453,36 @@ ${chooseStr}`
       if (!isSimulationMode) { // We only really care about tracking actual usage, not practice runs
         const knownTools = [
           "שלושת האופקים", "מטריצה לפריסת חזון", "חזון שקורא לפעולה", "עקומת השינוי", "אדרת הדג", "7 השאלות",
-          "להפוך קושי לצורך", "ניהול שותפויות", "מיפוי בעלי עניין", "ניהול תהליכים", "ניהול סיכונים", 
-          "פלסטר למשבר", "פלסטר זמני", "מעגל למידה מארועים", "מודל RADAR", "חשיבה תוצאתית", "מטריצת אייזנהאואר", "MoSCoW"
+          "להפוך קושי לצורך", "ניהול שותפויות", "מיפוי בעלי עניין", "ניהול ישיבות", "מיפוי תהליכים", "ניהול תהליכים", "ניהול סיכונים", 
+          "פלסטר למשבר", "פלסטר זמני", "מעגל למידה מארועים", "התחקיר", "מודל RADAR", "חשיבה תוצאתית", "NGT"
         ];
         
-        // Mapping tools to EFQM clusters
+        // Mapping tools to 5 clusters (Updated to match active 5-cluster names; previous mapping kept on HOLD below)
         const toolToCluster = {
+          "שלושת האופקים": "חזון, ייחודיות וערך",
+          "מטריצה לפריסת חזון": "חזון, ייחודיות וערך",
+          "חזון שקורא לפעולה": "חזון, ייחודיות וערך",
+          "עקומת השינוי": "הנהגה ותרבות מצמיחה",
+          "אדרת הדג": "הנהגה ותרבות מצמיחה",
+          "7 השאלות": "הנהגה ותרבות מצמיחה",
+          "להפוך קושי לצורך": "הנהגה ותרבות מצמיחה",
+          "ניהול שותפויות": "הון אנושי ושותפויות",
+          "מיפוי בעלי עניין": "הון אנושי ושותפויות",
+          "ניהול ישיבות": "ניהול תהליכים",
+          "מיפוי תהליכים": "ניהול תהליכים",
+          "ניהול תהליכים": "ניהול תהליכים",
+          "ניהול סיכונים": "ניהול תהליכים",
+          "פלסטר למשבר": "ניהול תהליכים",
+          "פלסטר זמני": "ניהול תהליכים",
+          "מעגל למידה מארועים": "ניהול תהליכים",
+          "התחקיר": "ניהול תהליכים",
+          "מודל RADAR": "ניהול תוצאות והשפעה",
+          "חשיבה תוצאתית": "ניהול תוצאות והשפעה",
+          "NGT": "ניהול תהליכים"
+        };
+
+        /* === HOLD: Previous toolToCluster mapping ===
+        const toolToCluster_HOLD = {
           "שלושת האופקים": "חזון אסטרטגיה וערכים",
           "מטריצה לפריסת חזון": "חזון אסטרטגיה וערכים",
           "חזון שקורא לפעולה": "חזון אסטרטגיה וערכים",
@@ -419,6 +502,7 @@ ${chooseStr}`
           "מודל RADAR": "תוצאות",
           "חשיבה תוצאתית": "תוצאות"
         };
+        */
         
         // Extract tools explicitly practiced using the new tag format: [TOOL_PRACTICED: שם הכלי]
         const toolRegex = /\[TOOL_PRACTICED:\s*(.+?)\]/g;
@@ -456,7 +540,7 @@ ${chooseStr}`
     } catch (error) {
       console.error(error);
       setInput(textToSend);
-      if (fileToSend) setAttachedFile(fileToSend);
+      if (filesToSend?.length > 0) setAttachedFiles(filesToSend);
       setMessages([...newMessages, { role: 'model', text: `⚠️ ${error.message}\n\n*(הטקסט שלך הוחזר לתיבת ההקלדה למטה. פשוט לחץ שוב על 'שלח' כדי לנסות שוב)*` }]);
     } finally {
       setIsLoading(false);
@@ -464,56 +548,63 @@ ${chooseStr}`
   };
 
   const handleFileClick = () => {
+    setShowAttachMenu(prev => !prev);
+  };
+
+  const triggerDocPicker = () => {
+    setShowAttachMenu(false);
     if (fileInputRef.current) fileInputRef.current.click();
   };
 
+  const triggerImagePicker = () => {
+    setShowAttachMenu(false);
+    if (imageInputRef.current) imageInputRef.current.click();
+  };
+
   const handleFileChange = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    
+    const selectedFiles = Array.from(e.target.files || []);
+    if (selectedFiles.length === 0) return;
+
+    const MAX_FILES = 5;
+    const MAX_TOTAL_BYTES = 15 * 1024 * 1024;
+
+    if (attachedFiles.length + selectedFiles.length > MAX_FILES) {
+      alert(`ניתן לצרף עד ${MAX_FILES} קבצים בהודעה אחת.`);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
+    const totalSize = selectedFiles.reduce((sum, f) => sum + (f.size || 0), 0);
+    if (totalSize > MAX_TOTAL_BYTES) {
+      alert("הנפח הכולל של הקבצים חורג מ-15MB. מומלץ לפצל לשתי הודעות לשמירה על מהירות התגובה.");
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
     setIsExtractingFile(true);
     try {
-      const fileType = file.type;
-      const fileName = file.name;
-      
-      if (fileType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' || fileName.endsWith('.docx')) {
-        const arrayBuffer = await file.arrayBuffer();
-        const result = await mammoth.extractRawText({ arrayBuffer });
-        setAttachedFile({ name: fileName, type: 'text', data: result.value });
+      const results = await Promise.all(selectedFiles.map(extractAttachedFile));
+      const valid = results.filter(Boolean);
+      if (valid.length < selectedFiles.length) {
+        alert("חלק מהקבצים אינם בפורמט נתמך (Word, Excel, PDF או תמונה).");
       }
-      else if (fileType === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' || fileType === 'application/vnd.ms-excel' || fileName.endsWith('.xlsx') || fileName.endsWith('.xls') || fileName.endsWith('.csv')) {
-        const arrayBuffer = await file.arrayBuffer();
-        const workbook = XLSX.read(arrayBuffer, { type: 'array' });
-        let extractedText = '';
-        workbook.SheetNames.forEach(sheetName => {
-          extractedText += `\n--- גיליון: ${sheetName} ---\n`;
-          const worksheet = workbook.Sheets[sheetName];
-          extractedText += XLSX.utils.sheet_to_csv(worksheet);
-        });
-        setAttachedFile({ name: fileName, type: 'text', data: extractedText });
-      }
-      else if (fileType.startsWith('image/') || fileType === 'application/pdf') {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          const base64String = reader.result.split(',')[1];
-          setAttachedFile({ name: fileName, type: 'inlineData', mimeType: fileType, data: base64String });
-        };
-        reader.readAsDataURL(file);
-      } else {
-        alert("סוג קובץ לא נתמך. אנא בחר קובץ Word, Excel, PDF או תמונה.");
+      if (valid.length > 0) {
+        setAttachedFiles(prev => [...prev, ...valid]);
       }
     } catch (error) {
       console.error(error);
-      alert("שגיאה בקריאת הקובץ. ייתכן שהוא פגום או בפורמט לא נתמך.");
+      alert("שגיאה בקריאת הקבצים. ייתכן שאחד מהם פגום או בפורמט לא נתמך.");
     } finally {
       setIsExtractingFile(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+      if (imageInputRef.current) imageInputRef.current.value = '';
     }
   };
 
-  const removeAttachedFile = () => {
-    setAttachedFile(null);
+  const removeAttachedFile = (indexToRemove) => {
+    setAttachedFiles(prev => prev.filter((_, idx) => idx !== indexToRemove));
     if (fileInputRef.current) fileInputRef.current.value = '';
+    if (imageInputRef.current) imageInputRef.current.value = '';
   };
 
 
@@ -686,10 +777,103 @@ ${chooseStr}`
 
   const startPractice = (toolName) => {
     const toolFriendlyName = toolName.replace(/_/g, ' ');
+    const expandableInfo = toolFriendlyName === 'חשיבה תוצאתית'
+      ? {
+          title: 'מה זאת חשיבה תוצאתית ומשמעותה לניהול? - הקישו כאן',
+          paragraphs: [
+            {
+              heading: 'מה זאת חשיבה תוצאתית?',
+              text: 'זוהי גישה ניהולית ותכנונית הממקדת את תשומת הלב, המשאבים והפעולות בשינוי או בערך הסופי שרוצים לייצר (ההשפעה והתוצאה בלומדים ובקהילה), ולא רק בעצם ביצוע הפעולות, התהליכים או המשימות השוטפות.'
+            },
+            {
+              heading: 'מה המשמעות לניהול?',
+              text: 'חשיבה תוצאתית מספקת למנהל את המצפן (לאן הולכים ואיך נראית הצלחה), ושיפור מתמיד מספק את המנוע (למידה מנתונים ותיקון מסלול). לפי מתודולוגיית RADAR, אם לא הגדרת תוצאות — גם לא יהיה מה לשפר.'
+            }
+          ]
+        }
+      : toolFriendlyName === 'NGT'
+      ? {
+          title: 'עקרונות מטריצת NGT לקבלת החלטות ותיעדוף - הקישו כאן',
+          paragraphs: [
+            {
+              heading: 'מתי משתמשים בכלי?',
+              text: 'כאשר אין נתונים כמותיים כדי לקבל החלטה אחרת, ונדרש לתעדף בין כמה נושאים או אירועים בצוות מקבלי החלטות.'
+            },
+            {
+              heading: 'איך עובדים נכון עם המטריצה?',
+              text: 'מגדירים נושאים, בוחרים קריטריונים וקובעים להם משקלות (סה"כ 100%). כל חבר צוות מדרג לפי עמודות (קריטריון אחר קריטריון, מ-1 עד מספר הנושאים — ולא לפי שורות), מרכזים את סכומי הצוות, וכופלים באחוזי המשקל כדי לזהות את הנושא בעל הניקוד הגבוה ביותר.'
+            }
+          ]
+        }
+      : toolFriendlyName === 'התחקיר'
+      ? {
+          title: 'עקרונות לשימוש בכלי - הקישו כאן',
+          paragraphs: [
+            {
+              heading: 'Safe Place to Make a Mistake:',
+              text: 'התחקיר הוא מתודולוגיה להפקת לקחים לשימור ולשיפור האפקטיביות הארגונית, ומטרתו לברר מה אירע ומדוע — על פי גרסאות המשתתפים מזווית ראייתם ובשילוב ממצאים ונתונים ("סגירת לולאה").'
+            },
+            {
+              heading: 'תרבות התחקיר וכללי אצבע:',
+              text: 'תחקיר ולא חקירה, תהליך ולא תוצאה, הפנמת לקחים ולא ענישה, ושיפור טעויות ולא התעלמות מהן.'
+            },
+            {
+              heading: 'אין חיפוש אשמים:',
+              text: 'טעות ≠ כישלון (טעות = חוסר הצלחה). מבצע הפעולה הוא המתחקר אותה (ברמת הפרט ובשילוב הקבוצה: למידה מקבוצה, בקבוצה וכקבוצה).'
+            },
+            {
+              heading: 'שלושת שלבי התחקיר:',
+              text: '1. מה היה? (מידע כללי, כרונולוגיה ותוצאות) · 2. למה היה? (גורמים ישירים ותורמים) · 3. איך נשפר? (לקח אופרטיבי, אחריות ומועד לביצוע).'
+            }
+          ]
+        }
+      : toolFriendlyName === 'ניהול ישיבות'
+      ? {
+          title: 'שלבים וכלים לניהול ישיבה אפקטיבית - הקישו כאן',
+          paragraphs: [
+            {
+              heading: 'שלב 1 — לפני הישיבה (קלט והכנה):',
+              text: 'הרציונל: למנוע בזבוז זמן על עדכונים טכניים בחדר. מה עושים: מגדירים מטרה ותוצר רצוי לישיבה, ושולחים מראש סדר יום ונתונים לקריאה מקדימה.'
+            },
+            {
+              heading: 'שלב 2 — פתיחה ויישור קו:',
+              text: 'הרציונל: לייצר מיקוד ומעקב אחר החלטות עבר. מה עושים: בודקים בקצרה משימות מהישיבה הקודמת (סגירת לולאה), מציגים את המטרה, ומחלקים תפקידים (מוביל דיון, שומר זמן, מתעד).'
+            },
+            {
+              heading: 'שלב 3 — ליבת הדיון וקבלת החלטות:',
+              text: 'הרציונל: להפוך דיון לתהליך מובנה שמוביל להכרעה. מה עושים וכלים מומלצים: בתיעדוף ללא נתונים — NGT; בלמידה מאירוע/תקלה — התחקיר; בצפיית חסמים — ניהול סיכונים; בבדיקת יישום — מיפוי תהליכים.'
+            },
+            {
+              heading: 'שלב 4 — סגירה ומעקב (תפוקה ובקרה):',
+              text: 'הרציונל: ישיבה ללא אחריות ותאריך אינה מייצרת שינוי. מה עושים: מסכמים החלטות ברורות ("מי עושה מה ועד מתי"), מזינים לסרגל המשימות וקובעים נקודת בקרה לישיבה הבאה.'
+            }
+          ]
+        }
+      : toolFriendlyName === 'ניהול סיכונים'
+      ? {
+          title: 'עקרונות לשימוש בכלי ניהול סיכונים - הקישו כאן',
+          paragraphs: [
+            {
+              heading: 'למה הכלי נועד?',
+              text: 'כלי לתכנון מונע השומר על שגרת ניהול תקינה בבית הספר — והופך ידע לנחלת הכלל ליצירת תרבות מניעה במקום תרבות לחץ.'
+            },
+            {
+              heading: 'עקרונות והבחנת יסוד:',
+              text: '"סיכון" הוא משבר שעלול להופיע בעתיד, ואילו "בעיה" היא תוצאה לא רצויה שכבר מתרחשת. משברים הם חלק בלתי נפרד מניהול ביה"ס, והאחריות להיערך מראש למשברים שגרתיים מוטלת על המנהל.'
+            },
+            {
+              heading: 'ארבעת שלבי העבודה:',
+              text: '1. זיהוי הסיכונים · 2. ניתוח והערכת חומרה (הסתברות × מידת נזק: 1–3 נמוך, 4–6 בינוני, 7–10 גבוה) · 3. תכנית התמודדות (פעולות מנע, אחראי, עלות ותאריך יעד) · 4. מעקב ובקרה (מיקוד בסיכונים החמורים ווידוא שחומרתם יורדת).'
+            }
+          ]
+        }
+      : undefined;
+
     const newMessages = [...messages, {
       role: 'model',
       text: `איך תרצה שנתרגל את הכלי "${toolFriendlyName}"?`,
       hat: 'מלמד',
+      ...(expandableInfo && { expandableInfo }),
       buttons: [
         { label: 'תראה לי שלב אחרי שלב', action: `practice_step:${toolFriendlyName}` },
         { label: 'תאמן אותי על תרחיש שאהיה פעיל בו', action: `practice_active:${toolFriendlyName}` }
@@ -856,7 +1040,7 @@ ${chooseStr}`
                whiteSpace: 'nowrap',
                userSelect: 'none'
              }}>
-                {(activeSchool && !activeSchool.is_neutral) ? activeSchool.name : (metadata.full_name || (session?.user?.email ? session.user.email.split('@')[0] : 'מדריך/ה'))}
+                {(activeSchool && !activeSchool.is_neutral) ? activeSchool.name : (metadata.full_name || (session?.user?.email ? session.user.email.split('@')[0] : 'מנחה'))}
              </div>
           ))}
         </div>
@@ -909,10 +1093,14 @@ ${chooseStr}`
                   </div>
                 )}
                 
-                {msg.file && (
-                    <div className="attached-file-pill user-message-file" style={{marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.85rem', color: '#4b5563'}}>
-                      <FileIcon size={14} />
-                      <span>{msg.file.name}</span>
+                {(msg.files?.length > 0 || msg.file) && (
+                    <div style={{ marginBottom: '8px', display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                      {(msg.files?.length > 0 ? msg.files : [msg.file]).map((f, fidx) => (
+                        <div key={fidx} className="attached-file-pill user-message-file" style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.85rem', color: '#4b5563' }}>
+                          <FileIcon size={14} />
+                          <span>{f.name}</span>
+                        </div>
+                      ))}
                     </div>
                 )}
                 
@@ -922,88 +1110,6 @@ ${chooseStr}`
                       table: ({node, ...props}) => (
                         <div style={{ overflowX: 'auto', marginBottom: '1rem', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right' }} {...props} />
-                          
-                          {msg.role === 'model' && msg.text && msg.text.includes('[ARTIFACT]') && (
-                            <div style={{ padding: '10px 15px', backgroundColor: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-start' }}>
-                                <button 
-                                  onClick={async (e) => {
-                                    e.preventDefault();
-                                    setSavingMsgIndex(idx);
-                                    await handleSaveArtifact(idx);
-                                    setTimeout(() => {
-                                      setSavingMsgIndex(null);
-                                    }, 3000);
-                                  }} 
-                                  className="pill-btn" 
-                                  style={{ 
-                                    borderColor: saveError && savingMsgIndex === idx ? '#ef4444' : (saveSuccess && savingMsgIndex === idx ? '#10b981' : 'black'), 
-                                    backgroundColor: saveError && savingMsgIndex === idx ? '#fef2f2' : (saveSuccess && savingMsgIndex === idx ? '#10b981' : 'transparent'),
-                                    color: saveError && savingMsgIndex === idx ? '#ef4444' : (saveSuccess && savingMsgIndex === idx ? 'white' : 'black'), 
-                                    display: 'flex', alignItems: 'center', transition: 'all 0.3s',
-                                    opacity: savingMsgIndex === idx && isSavingArtifact && loadingProgress < 100 ? '0.7' : '1',
-                                    margin: 0
-                                  }}
-                                  disabled={savingMsgIndex === idx || saveSuccess || !!saveError}
-                                >
-                                  {savingMsgIndex === idx || saveSuccess || saveError ? (
-                                    saveError ? saveError : (saveSuccess ? 'נשמר בהצלחה ✓' : `${loadingProgress}%...`)
-                                  ) : (
-                                    <>
-                                      <Save size={16} style={{ marginLeft: '5px' }} />
-                                      שמירת המסמך
-                                    </>
-                                  )}
-                                </button>
-
-                                <button 
-                                  onClick={async (e) => {
-                                    e.preventDefault();
-                                    const btn = e.currentTarget;
-                                    const originalHTML = btn.innerHTML;
-                                    btn.innerHTML = 'שומר...';
-                                    try {
-                                      const textContent = msg.text.replace(/\[ARTIFACT\]/g, "").trim();
-                                      const rawHTML = buildHTMLString(textContent, null);
-                                      const preHtml = `<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>מסמך</title><style>body, table, td, th, p, h1, h2, h3, h4, h5, h6, li { font-family: Arial, sans-serif !important; }</style></head><body>`;
-                                      const postHtml = "</body></html>";
-                                      const fullHtml = preHtml + rawHTML + postHtml;
-                                      
-                                      const blob = new Blob(['\ufeff', fullHtml], { type: "application/msword" });
-                                      const url = URL.createObjectURL(blob);
-                                      const a = document.createElement('a');
-                                      a.href = url;
-                                      a.download = "מסמך.doc";
-                                      document.body.appendChild(a);
-                                      a.click();
-                                      document.body.removeChild(a);
-                                      URL.revokeObjectURL(url);
-                                      
-                                      btn.innerHTML = 'נשמר ✓';
-                                      btn.style.backgroundColor = '#10b981';
-                                      btn.style.color = 'white';
-                                      btn.style.borderColor = '#10b981';
-                                    } catch (error) {
-                                      console.error("Save As failed", error);
-                                      alert("שגיאה בשמירת המסמך");
-                                      btn.innerHTML = originalHTML;
-                                    }
-                                    setTimeout(() => {
-                                      btn.innerHTML = originalHTML;
-                                      btn.style.backgroundColor = 'transparent';
-                                      btn.style.color = 'black';
-                                      btn.style.borderColor = 'black';
-                                    }, 2000);
-                                  }} 
-                                  className="pill-btn" 
-                                  style={{ 
-                                    display: 'flex', alignItems: 'center', transition: 'all 0.3s', margin: 0, marginRight: '10px'
-                                  }}
-                                >
-                                  <Save size={16} style={{ marginLeft: '5px' }} />
-                                  שמירה אל...
-                                </button>
-                              </div>
-                            )}
                         </div>
                       ),
                       th: ({node, ...props}) => <th style={{ padding: '0.75rem 1rem', backgroundColor: '#f8fafc', borderBottom: '2px solid #e2e8f0', fontWeight: '600', color: '#1e293b' }} {...props} />,
@@ -1061,7 +1167,9 @@ ${chooseStr}`
                               </div>
                               <div style={{ WebkitOverflowScrolling: 'touch', overflowY: 'auto' }}>
                                 {isLast ? (
-                                  <PdfViewer fileUrl={pdfUrl} />
+                                  <Suspense fallback={<div style={{ padding: '2rem', textAlign: 'center' }}>טוען מסמך...</div>}>
+                                    <PdfViewer fileUrl={pdfUrl} />
+                                  </Suspense>
                                 ) : (
                                   <div style={{ padding: '20px', textAlign: 'center', backgroundColor: '#f9fafb' }}>
                                     <span style={{color: '#6b7280', fontSize: '14px'}}>התצוגה נסגרה כדי לשמור על ביצועים.</span><br/>
@@ -1086,6 +1194,116 @@ ${chooseStr}`
                   })()}
                 </div>
 
+                {msg.role === 'model' && msg.text && msg.text.includes('[ARTIFACT]') && (
+                  <div style={{ marginTop: '0.75rem', padding: '10px 15px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', display: 'flex', justifyContent: 'flex-start', flexWrap: 'wrap', gap: '10px' }}>
+                    <button 
+                      onClick={async (e) => {
+                        e.preventDefault();
+                        setSavingMsgIndex(idx);
+                        await handleSaveArtifact(idx);
+                        setTimeout(() => {
+                          setSavingMsgIndex(null);
+                        }, 3000);
+                      }} 
+                      className="pill-btn" 
+                      style={{ 
+                        borderColor: saveError && savingMsgIndex === idx ? '#ef4444' : (saveSuccess && savingMsgIndex === idx ? '#10b981' : 'black'), 
+                        backgroundColor: saveError && savingMsgIndex === idx ? '#fef2f2' : (saveSuccess && savingMsgIndex === idx ? '#10b981' : 'transparent'),
+                        color: saveError && savingMsgIndex === idx ? '#ef4444' : (saveSuccess && savingMsgIndex === idx ? 'white' : 'black'), 
+                        display: 'flex', alignItems: 'center', transition: 'all 0.3s',
+                        opacity: savingMsgIndex === idx && isSavingArtifact && loadingProgress < 100 ? '0.7' : '1',
+                        margin: 0
+                      }}
+                      disabled={savingMsgIndex === idx || saveSuccess || !!saveError}
+                    >
+                      {savingMsgIndex === idx || saveSuccess || saveError ? (
+                        saveError ? saveError : (saveSuccess ? 'נשמר בהצלחה ✓' : `${loadingProgress}%...`)
+                      ) : (
+                        <>
+                          <Save size={16} style={{ marginLeft: '5px' }} />
+                          שמירת המסמך
+                        </>
+                      )}
+                    </button>
+
+                    <button 
+                      onClick={async (e) => {
+                        e.preventDefault();
+                        const btn = e.currentTarget;
+                        const originalHTML = btn.innerHTML;
+                        btn.innerHTML = 'שומר...';
+                        try {
+                          const textContent = msg.text.replace(/\[ARTIFACT\]/g, "").trim();
+                          const { exportToDocx } = await import('../utils/exportToDocx');
+                          await exportToDocx(textContent, 'מסמך');
+
+                          btn.innerHTML = 'נשמר ✓';
+                          btn.style.backgroundColor = '#10b981';
+                          btn.style.color = 'white';
+                          btn.style.borderColor = '#10b981';
+                        } catch (error) {
+                          console.error("Save As failed", error);
+                          alert("שגיאה בשמירת המסמך");
+                          btn.innerHTML = originalHTML;
+                        }
+                        setTimeout(() => {
+                          btn.innerHTML = originalHTML;
+                          btn.style.backgroundColor = 'transparent';
+                          btn.style.color = 'black';
+                          btn.style.borderColor = 'black';
+                        }, 2000);
+                      }} 
+                      className="pill-btn" 
+                      style={{ 
+                        display: 'flex', alignItems: 'center', transition: 'all 0.3s', margin: 0
+                      }}
+                    >
+                      <Download size={16} style={{ marginLeft: '5px' }} />
+                      שמירה אל...
+                    </button>
+                  </div>
+                )}
+
+                {msg.expandableInfo && (
+                  <details style={{
+                    marginTop: '0.75rem',
+                    marginBottom: '0.5rem',
+                    backgroundColor: '#f8fafc',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '10px',
+                    overflow: 'hidden'
+                  }}>
+                    <summary style={{
+                      padding: '0.65rem 0.9rem',
+                      cursor: 'pointer',
+                      fontWeight: '700',
+                      color: '#4a6b48',
+                      fontSize: '0.96rem',
+                      userSelect: 'none'
+                    }}>
+                      {msg.expandableInfo.title}
+                    </summary>
+                    <div style={{
+                      padding: '0.75rem 1rem',
+                      borderTop: '1px solid #e2e8f0',
+                      backgroundColor: '#ffffff',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.6rem',
+                      fontSize: '0.94rem',
+                      lineHeight: '1.6',
+                      color: '#1e293b'
+                    }}>
+                      {msg.expandableInfo.paragraphs.map((p, pidx) => (
+                        <div key={pidx}>
+                          <strong style={{ color: '#0369a1' }}>{p.heading} </strong>
+                          <span>{p.text}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                )}
+
                 {msg.buttons && (
                   <div className="message-buttons">
                     {msg.buttons.map((btn, bidx) => (
@@ -1104,7 +1322,7 @@ ${chooseStr}`
           </div>
         );
         })}
-        {isLoading && !isSummarizing && (
+        {isLoading && !isSummarizing && messages[messages.length - 1]?.role !== 'model' && (
           <div className="message-wrapper model">
             <div className="message-bubble" style={{padding: '1rem', minHeight: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center'}}>
               <div style={{ color: 'var(--accent-color)', fontWeight: 'bold', fontSize: '1rem' }}>
@@ -1121,40 +1339,91 @@ ${chooseStr}`
       <div className="chat-input-wrapper" style={isSimulationMode ? { paddingTop: '0.5rem' } : {}}>
         
         
-        {!isSimulationMode && (
+        {!isSimulationMode && (messages.filter(m => m.role === 'user').length > 1 || (messages.filter(m => m.role === 'user').length === 1 && !isLoading)) && (
           <div className="action-pills">
-            <button className="pill-btn" onClick={() => handlePillClick('אתגר ניהולי')}>אתגר ניהולי 🧩</button>
-            {(messages.filter(m => m.role === 'user').length > 2 || (messages.filter(m => m.role === 'user').length === 2 && !isLoading)) && (
-              <>
-                <button className="pill-btn" onClick={() => handlePillClick('הצעת כלי')}>הצעת כלי 🛠️</button>
-                <button className="pill-btn" onClick={() => handlePillClick('אתגר אותי')}>אתגר אותי 🎯</button>
-                <button className="pill-btn" onClick={() => handlePillClick('הצעד הבא')}>הצעד הבא 🚀</button>
-                <button className="pill-btn" onClick={() => handlePillClick('תמצית שיחה')}>תמצית שיחה 📋</button>
-              </>
-            )}
-            <button className="pill-btn" onClick={() => handlePillClick('תנסח/תבנה לי...')}>{mentorGender === 'female' ? 'תנסחי/תבני לי...' : 'תנסח/תבנה לי...'} 📝</button>
+            <button className="pill-btn" onClick={() => handlePillClick('הצעת כלי')}>הצעת כלי 🛠️</button>
+            <button className="pill-btn" onClick={() => handlePillClick('אתגר אותי')}>אתגר אותי 🎯</button>
+            <button className="pill-btn" onClick={() => handlePillClick('הצעד הבא')}>הצעד הבא 🚀</button>
+            <button className="pill-btn" onClick={() => handlePillClick('תמצית שיחה')}>תמצית שיחה 📋</button>
           </div>
         )}
         
         <div className="input-area-container">
-          {attachedFile && (
-            <div className="file-preview-area">
-              <div className="attached-file-pill">
-                <FileIcon size={14} />
-                <span>{attachedFile.name}</span>
-                <button className="remove-file-btn" onClick={removeAttachedFile} title="הסר קובץ">
-                  <X size={14} />
-                </button>
-              </div>
+          {attachedFiles.length > 0 && (
+            <div className="file-preview-area" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+              {attachedFiles.map((file, idx) => (
+                <div key={idx} className="attached-file-pill">
+                  <FileIcon size={14} />
+                  <span>{file.name}</span>
+                  <button className="remove-file-btn" onClick={() => removeAttachedFile(idx)} title="הסר קובץ">
+                    <X size={14} />
+                  </button>
+                </div>
+              ))}
             </div>
           )}
           
-          <div className="input-row">
+          <div className="input-row" style={{ position: 'relative' }}>
+            {showAttachMenu && (
+              <div style={{
+                position: 'absolute',
+                bottom: '100%',
+                right: 0,
+                marginBottom: '8px',
+                backgroundColor: '#ffffff',
+                border: '1px solid #cbd5e1',
+                borderRadius: '12px',
+                boxShadow: '0 10px 25px rgba(15, 23, 42, 0.15)',
+                padding: '0.4rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.25rem',
+                zIndex: 50,
+                minWidth: '230px'
+              }}>
+                <button
+                  type="button"
+                  onClick={triggerDocPicker}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: '0.6rem 0.85rem',
+                    borderRadius: '8px',
+                    textAlign: 'right',
+                    cursor: 'pointer',
+                    fontFamily: 'inherit',
+                    fontSize: '0.95rem',
+                    fontWeight: '600',
+                    color: '#1e293b'
+                  }}
+                >
+                  📄 מסמכים וקבצים (PDF / Word / Excel)
+                </button>
+                <button
+                  type="button"
+                  onClick={triggerImagePicker}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: '0.6rem 0.85rem',
+                    borderRadius: '8px',
+                    textAlign: 'right',
+                    cursor: 'pointer',
+                    fontFamily: 'inherit',
+                    fontSize: '0.95rem',
+                    fontWeight: '600',
+                    color: '#1e293b'
+                  }}
+                >
+                  🖼️ תמונה או מצלמה
+                </button>
+              </div>
+            )}
             <button 
               className="attach-btn" 
               onClick={handleFileClick} 
               disabled={isLoading || isExtractingFile}
-              title="צרף קובץ (Word, Excel, PDF, תמונה)"
+              title="צרף קבצים (עד 5: Word, Excel, PDF, תמונה)"
             >
               {isExtractingFile ? <Loader2 size={24} className="spin" /> : <Paperclip size={24} />}
             </button>
@@ -1163,7 +1432,16 @@ ${chooseStr}`
               ref={fileInputRef} 
               style={{ display: 'none' }} 
               onChange={handleFileChange}
-              accept=".xlsx,.xls,.csv,.docx,.pdf,image/*"
+              accept=".xlsx,.xls,.csv,.docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
+              multiple
+            />
+            <input 
+              type="file" 
+              ref={imageInputRef} 
+              style={{ display: 'none' }} 
+              onChange={handleFileChange}
+              accept="image/*"
+              multiple
             />
             
             <textarea
@@ -1176,7 +1454,7 @@ ${chooseStr}`
             <button 
               className="send-btn" 
               onClick={() => handleSend(null)}
-              disabled={isLoading || (!input.trim() && !attachedFile) || isExtractingFile}
+              disabled={isLoading || (!input.trim() && attachedFiles.length === 0) || isExtractingFile}
             >
               <Send size={24} />
             </button>
