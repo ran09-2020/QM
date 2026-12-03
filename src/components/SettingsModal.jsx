@@ -13,6 +13,9 @@ export default function SettingsModal({ session, onClose }) {
   const [msg, setMsg] = useState('');
   const [showDangerZone, setShowDangerZone] = useState(false);
   const [isSuperAdmin, setIsSuperAdmin] = useState(schoolRole === 'admin');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
 
   useEffect(() => {
     const email = session?.user?.email;
@@ -24,13 +27,45 @@ export default function SettingsModal({ session, onClose }) {
   }, [session?.user?.email]);
 
   const handleSave = async () => {
+    setMsg('');
+    const wantsPasswordChange = Boolean(currentPassword || newPassword || confirmPassword);
+
+    if (wantsPasswordChange) {
+      if (!currentPassword) {
+        setMsg('שגיאה: יש להזין את הסיסמה הנוכחית כדי לשנות סיסמה.');
+        return;
+      }
+      if (newPassword.length < 6) {
+        setMsg('שגיאה: הסיסמה החדשה חייבת להכיל לפחות 6 תווים.');
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        setMsg('שגיאה: אימות הסיסמה החדשה אינו תואם.');
+        return;
+      }
+    }
+
     setLoading(true);
+
+    if (wantsPasswordChange) {
+      const { error: verifyErr } = await supabase.auth.signInWithPassword({
+        email: session?.user?.email,
+        password: currentPassword
+      });
+      if (verifyErr) {
+        setLoading(false);
+        setMsg('שגיאה: הסיסמה הנוכחית שגויה.');
+        return;
+      }
+    }
+
     const updateData = isSuperAdmin
       ? { user_gender: userGender, mentor_gender: mentorGender, user_role: userRole }
       : { user_gender: userGender, mentor_gender: mentorGender };
-    const { error } = await supabase.auth.updateUser({
-      data: updateData
-    });
+    const updatePayload = wantsPasswordChange
+      ? { password: newPassword, data: updateData }
+      : { data: updateData };
+    const { error } = await supabase.auth.updateUser(updatePayload);
     
     // Force refresh the session locally to ensure it's written to localStorage
     await supabase.auth.refreshSession();
@@ -89,12 +124,47 @@ export default function SettingsModal({ session, onClose }) {
           )}
         </div>
 
-        <div style={{marginBottom:'1.5rem', textAlign:'right'}}>
+        <div style={{marginBottom:'1rem', textAlign:'right'}}>
           <label style={{display:'block', marginBottom:'0.5rem', fontWeight:'600', color:'#475569'}}>דמות המנטור (AI)</label>
           <select value={mentorGender} onChange={e => setMentorGender(e.target.value)} style={{width:'100%', height:'40px', boxSizing:'border-box', padding:'0 0.75rem', borderRadius:'12px', border:'1px solid #cbd5e1', fontFamily:'inherit', fontSize:'1rem'}}>
             <option value="male">מנטור (יועץ זכר)</option>
             <option value="female">מנטורית (יועצת נקבה)</option>
           </select>
+        </div>
+
+        <div style={{marginBottom:'1.25rem', textAlign:'right'}}>
+          <details style={{ margin: 0, padding: 0, background: '#f8fafc', borderRadius: '12px', border: '1px solid #cbd5e1', overflow: 'hidden' }}>
+            <summary style={{ height:'38px', boxSizing:'border-box', padding: '0 0.75rem', fontSize: '0.95rem', fontFamily: 'inherit', fontWeight: '600', color: '#334155', cursor: 'pointer', outline: 'none', listStyle: 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }} className="settings-accordion-summary">
+              <span>שינוי סיסמה (אופציונלי)</span>
+              <ChevronDown size={18} />
+            </summary>
+            <div style={{ padding: '0.75rem', borderTop: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              <input
+                type="password"
+                value={currentPassword}
+                onChange={e => setCurrentPassword(e.target.value)}
+                placeholder="סיסמה נוכחית"
+                dir="ltr"
+                style={{width:'100%', height:'36px', boxSizing:'border-box', padding:'0 0.65rem', borderRadius:'8px', border:'1px solid #cbd5e1', fontFamily:'inherit', fontSize:'0.9rem'}}
+              />
+              <input
+                type="password"
+                value={newPassword}
+                onChange={e => setNewPassword(e.target.value)}
+                placeholder="סיסמה חדשה (לפחות 6 תווים)"
+                dir="ltr"
+                style={{width:'100%', height:'36px', boxSizing:'border-box', padding:'0 0.65rem', borderRadius:'8px', border:'1px solid #cbd5e1', fontFamily:'inherit', fontSize:'0.9rem'}}
+              />
+              <input
+                type="password"
+                value={confirmPassword}
+                onChange={e => setConfirmPassword(e.target.value)}
+                placeholder="אימות סיסמה חדשה"
+                dir="ltr"
+                style={{width:'100%', height:'36px', boxSizing:'border-box', padding:'0 0.65rem', borderRadius:'8px', border:'1px solid #cbd5e1', fontFamily:'inherit', fontSize:'0.9rem'}}
+              />
+            </div>
+          </details>
         </div>
 
         {msg && <p style={{color: msg.includes('שגיאה') ? '#ef4444' : '#166534', marginBottom:'1rem', fontSize:'0.9rem', textAlign:'center', fontWeight:'600'}}>{msg}</p>}

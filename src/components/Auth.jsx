@@ -2,6 +2,12 @@ import React, { useState } from 'react';
 import { supabase } from '../supabaseClient';
 import { Loader2, Navigation, ArrowRight } from 'lucide-react';
 
+const mapAllowedRoleToUserRole = (allowedRole) => {
+  if (allowedRole === 'instructor' || allowedRole === 'mentor') return 'mentor';
+  if (allowedRole === 'quality_coordinator' || allowedRole === 'staff') return 'quality_coordinator';
+  return 'principal';
+};
+
 export default function Auth() {
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState('email'); // 'email', 'login', 'signup'
@@ -41,6 +47,8 @@ export default function Auth() {
         if (allowError) throw allowError;
 
         if (isAllowed) {
+          const { data: roleData } = await supabase.rpc('get_allowed_role', { check_email: email.toLowerCase().trim() });
+          setSelectedUserRole(mapAllowedRoleToUserRole(roleData));
           setStep('signup');
         } else {
           throw new Error('אימייל זה אינו מורשה להירשם למערכת. אנא פנה להנהלת התכנית לקבלת גישה.');
@@ -83,6 +91,7 @@ export default function Auth() {
     try {
       const { data: roleData } = await supabase.rpc('get_allowed_role', { check_email: email.toLowerCase().trim() });
       const userRole = roleData || 'staff';
+      const enforcedUserRole = mapAllowedRoleToUserRole(roleData);
 
       const { error } = await supabase.auth.signUp({
         email: email.toLowerCase().trim(),
@@ -92,7 +101,7 @@ export default function Auth() {
             full_name: fullName,
             user_gender: userGender,
             mentor_gender: mentorGender,
-            user_role: selectedUserRole,
+            user_role: enforcedUserRole,
             role: userRole
           }
         }
@@ -172,6 +181,9 @@ export default function Auth() {
             <button type="submit" className="auth-button" disabled={loading}>
               {loading ? <Loader2 className="animate-spin" size={20} /> : 'כניסה למערכת'}
             </button>
+            <div style={{ marginTop: '0.75rem', textAlign: 'center', fontSize: '0.85rem', color: '#64748b' }}>
+              שכחת סיסמה? פנה/י למנהל התכנית לאיפוס מהיר.
+            </div>
           </form>
         )}
 
@@ -214,12 +226,14 @@ export default function Auth() {
               </div>
             </div>
             <div className="input-group">
-              <label>תפקיד במערכת</label>
-              <select value={selectedUserRole} onChange={(e) => setSelectedUserRole(e.target.value)} style={{width:'100%', padding:'0.75rem', borderRadius:'12px', border:'1px solid var(--panel-border)', fontFamily:'inherit'}}>
-                <option value="principal">מנהל/ת בית ספר</option>
-                <option value="quality_coordinator">רכז/ת איכות</option>
-                <option value="mentor">מנחה (מלווה בית ספרי)</option>
-              </select>
+              <label>תפקיד במערכת (נקבע לפי ההרשאה)</label>
+              <div style={{width:'100%', padding:'0.75rem', borderRadius:'12px', border:'1px solid var(--panel-border)', background:'#f1f5f9', color:'#334155', fontWeight:'600', boxSizing:'border-box'}}>
+                {selectedUserRole === 'mentor'
+                  ? 'מנחה (מלווה בית ספרי)'
+                  : selectedUserRole === 'quality_coordinator'
+                  ? 'רכז/ת איכות'
+                  : 'מנהל/ת בית ספר'}
+              </div>
             </div>
             <div className="input-group">
               <label>בחר/י סיסמה</label>

@@ -13,7 +13,7 @@ import {
 import { useSchool } from '../contexts/SchoolContext';
 import { clusters } from './PersonalSidebar';
 import {
-  WORKSHOP_WARMUP,
+  getWorkshopWarmup,
   WORKSHOP_SCHOOL_PROFILE,
   WORKSHOP_ROLES,
   buildWorkshopDocMarkdown
@@ -46,6 +46,7 @@ export default function WorkshopTab({ onClose }) {
 
   const effectiveRole = isAdmin ? selectedRole : initialRole;
   const roleData = WORKSHOP_ROLES[effectiveRole] || WORKSHOP_ROLES.mentor;
+  const warmupData = getWorkshopWarmup(effectiveRole);
   const p = WORKSHOP_SCHOOL_PROFILE;
 
   const handleSendToChat = (prompt) => {
@@ -195,7 +196,7 @@ export default function WorkshopTab({ onClose }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <Sparkles size={18} color="#059669" />
             <span style={{ fontWeight: '700', fontSize: 'clamp(0.98rem, 0.8vw + 0.6rem, 1.14rem)' }}>
-              {WORKSHOP_WARMUP.title}
+              {warmupData.title}
             </span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.82rem', color: '#059669', fontWeight: '700' }}>
@@ -214,7 +215,7 @@ export default function WorkshopTab({ onClose }) {
               gap: '0.7rem'
             }}
           >
-            {WORKSHOP_WARMUP.steps.map((step) => (
+            {warmupData.steps.map((step) => (
               <div
                 key={step.id}
                 style={{
