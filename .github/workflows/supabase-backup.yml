@@ -1,0 +1,41 @@
+name: Supabase Daily Backup
+
+on:
+  schedule:
+    # Runs every day at 03:00 UTC (05:00/06:00 Israel time)
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify SUPABASE_DB_URL secret is set
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "Error: SUPABASE_DB_URL secret is not configured in GitHub repository secrets."
+            exit 1
+          fi
+
+      - name: Dump Supabase database
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          mkdir -p backups
+          TIMESTAMP=$(date -u +"%Y-%m-%d_%H-%M")
+          echo "BACKUP_NAME=supabase-backup-${TIMESTAMP}" >> "$GITHUB_ENV"
+          docker run --rm \
+            -e SUPABASE_DB_URL="$SUPABASE_DB_URL" \
+            -v "$PWD/backups:/backups" \
+            postgres:17-alpine \
+            sh -c 'pg_dump "$SUPABASE_DB_URL" --clean --if-exists --no-owner --no-privileges | gzip > "/backups/supabase_backup_'"$TIMESTAMP"'.sql.gz"'
+
+      - name: Upload backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.BACKUP_NAME }}
+          path: backups/*.sql.gz
+          retention-days: 30
+          if-no-files-found: error
