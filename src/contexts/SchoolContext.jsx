@@ -147,8 +147,29 @@ export function SchoolProvider({ children, session }) {
     return false;
   };
 
+  const renameSchool = async (schoolId, newName) => {
+    const trimmedName = newName?.trim();
+    if (!trimmedName) return false;
+
+    const { error } = await supabase
+      .from('schools')
+      .update({ name: trimmedName })
+      .eq('id', schoolId);
+
+    if (!error) {
+      const updatedSchools = schools.map(s => s.id === schoolId ? { ...s, name: trimmedName } : s);
+      setSchools(updatedSchools);
+      if (activeSchool?.id === schoolId) {
+        selectSchool({ ...activeSchool, name: trimmedName });
+      }
+      return true;
+    }
+    console.error("Failed to rename school:", error);
+    return false;
+  };
+
   return (
-    <SchoolContext.Provider value={{ schools, activeSchool, selectSchool, addSchool, deleteSchool, archiveSchool, unarchiveSchool, loading, role }}>
+    <SchoolContext.Provider value={{ schools, activeSchool, selectSchool, addSchool, deleteSchool, archiveSchool, unarchiveSchool, renameSchool, loading, role }}>
       {children}
     </SchoolContext.Provider>
   );

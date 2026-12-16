@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../supabaseClient';
-import { X, Loader2, AlertTriangle, Trash2, ArchiveRestore, Archive, ChevronDown } from 'lucide-react';
+import { X, Loader2, AlertTriangle, Trash2, ArchiveRestore, Archive, ChevronDown, Pencil } from 'lucide-react';
 import { useSchool } from '../contexts/SchoolContext';
 
 export default function SettingsModal({ session, onClose }) {
   const metadata = session?.user?.user_metadata || {};
-  const { schools, deleteSchool, archiveSchool, unarchiveSchool, role: schoolRole } = useSchool();
+  const { schools, deleteSchool, archiveSchool, unarchiveSchool, renameSchool, role: schoolRole } = useSchool();
   const [userGender, setUserGender] = useState(metadata.user_gender || 'male');
   const [mentorGender, setMentorGender] = useState(metadata.mentor_gender || 'male');
   const [userRole, setUserRole] = useState(metadata.user_role || 'principal');
@@ -187,6 +187,22 @@ export default function SettingsModal({ session, onClose }) {
                       <div key={school.id} style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0', borderBottom: '1px solid #e2e8f0'}}>
                         <span style={{fontSize: '0.9rem', color: isArchived ? '#94a3b8' : '#334155', fontWeight: isArchived ? '400' : '500'}}>{school.name}</span>
                         <div style={{display: 'flex', gap: '0.5rem'}}>
+                          <button
+                            onClick={() => {
+                              const currentBase = isArchived ? school.name.replace(/^\[ארכיון\]\s*/, '') : school.name;
+                              const nextInput = window.prompt('הזן שם חדש לבית הספר:', currentBase);
+                              if (nextInput === null) return;
+                              const trimmed = nextInput.trim();
+                              if (!trimmed || trimmed === currentBase) return;
+                              const finalName = isArchived ? `[ארכיון] ${trimmed}` : trimmed;
+                              renameSchool(school.id, finalName).then(success => {
+                                if (success) setMsg('שם בית הספר עודכן בהצלחה.');
+                                else setMsg('שגיאה בעדכון שם בית הספר.');
+                              });
+                            }}
+                            style={{background: 'none', border: 'none', color: '#475569', cursor: 'pointer', padding: '0.2rem'}}
+                            title="שנה שם"
+                          ><Pencil size={16}/></button>
                           {isArchived ? (
                             <button 
                               onClick={() => unarchiveSchool(school)}

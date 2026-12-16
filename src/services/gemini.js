@@ -154,16 +154,37 @@ ${toolsContent}
 --- סוף מאגר ידע ---
 `;
 
+// Ensure history starts with 'user' and alternates roles cleanly for Gemini startChat
+const sanitizeGeminiHistory = (history) => {
+  if (!Array.isArray(history)) return [];
+  const valid = history.filter(
+    (item) => item && (item.role === 'user' || item.role === 'model') && Array.isArray(item.parts) && item.parts.length > 0
+  );
+  const firstUserIndex = valid.findIndex((item) => item.role === 'user');
+  if (firstUserIndex === -1) return [];
+
+  const normalized = [];
+  for (const item of valid.slice(firstUserIndex)) {
+    const prev = normalized[normalized.length - 1];
+    if (prev && prev.role === item.role) {
+      prev.parts = [...prev.parts, ...item.parts];
+    } else {
+      normalized.push({ role: item.role, parts: [...item.parts] });
+    }
+  }
+  return normalized;
+};
+
 // Initialize chat history array (for the current session)
 let chatHistory = [];
 let simulationHistory = [];
 
 try {
   const savedChat = sessionStorage.getItem('gemini_chatHistory');
-  if (savedChat) chatHistory = JSON.parse(savedChat);
+  if (savedChat) chatHistory = sanitizeGeminiHistory(JSON.parse(savedChat));
   
   const savedSim = sessionStorage.getItem('gemini_simulationHistory');
-  if (savedSim) simulationHistory = JSON.parse(savedSim);
+  if (savedSim) simulationHistory = sanitizeGeminiHistory(JSON.parse(savedSim));
 } catch(e) {
   console.error("Failed to parse history from sessionStorage", e);
 }
@@ -207,8 +228,8 @@ export const clearChatHistory = () => {
 };
 
 export const loadChatHistory = (history) => {
-  chatHistory = history;
-  sessionStorage.setItem('gemini_chatHistory', JSON.stringify(history));
+  chatHistory = sanitizeGeminiHistory(history);
+  sessionStorage.setItem('gemini_chatHistory', JSON.stringify(chatHistory));
 };
 
 export const appendToChatHistory = (userText, modelText) => {
@@ -218,8 +239,8 @@ export const appendToChatHistory = (userText, modelText) => {
 };
 
 export const loadSimulationHistory = (history) => {
-  simulationHistory = history;
-  sessionStorage.setItem('gemini_simulationHistory', JSON.stringify(history));
+  simulationHistory = sanitizeGeminiHistory(history);
+  sessionStorage.setItem('gemini_simulationHistory', JSON.stringify(simulationHistory));
 };
 
 const getCurrentDateContext = () => {
@@ -326,6 +347,7 @@ export async function sendMessageToGemini(userMessage, userRole = 'principal', u
       ]
     });
 
+    chatHistory = sanitizeGeminiHistory(chatHistory);
     const chat = model.startChat({
       history: chatHistory,
     });
@@ -459,6 +481,7 @@ ${clusterTools}
       ]
     });
 
+    simulationHistory = sanitizeGeminiHistory(simulationHistory);
     const chat = model.startChat({
       history: simulationHistory,
     });
